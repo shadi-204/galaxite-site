@@ -471,7 +471,7 @@
     }
     if (
       signedUrl.protocol !== "https:" ||
-      !(/^[a-f0-9]{32}\\.r2\\.cloudflarestorage\\.com$/i).test(signedUrl.hostname) ||
+      !(/^[a-f0-9]{32}\.r2\.cloudflarestorage\.com$/i).test(signedUrl.hostname) ||
       signedUrl.username || signedUrl.password || signedUrl.port || signedUrl.hash ||
       !/^\/[a-z0-9][a-z0-9-]{1,61}[a-z0-9]\/translated\/v1\//.test(signedUrl.pathname) ||
       !signedUrl.searchParams.has("X-Amz-Signature") ||
