@@ -60,3 +60,14 @@ Mode A is selected: process pages on demand and return translated images to the 
 - There is no authenticated chapter-processing API, no trusted page-URL resolver for this pipeline, and no reader integration yet. The existing reader still displays its current source-page flow.
 - No 88-page sample archive or page images are present in the repository tree, so an actual OCR benchmark cannot be run from repository contents.
 - This is not deployed and must not be described as a working automatic translator. Continue only on `feature/temporary-ocr-reader`; do not merge or publish without explicit approval.
+
+
+## Offline translation provider note
+
+Argos Translate is the initial no-API-key provider candidate. The published package
+index contains Korean→English and English→Arabic model pairs, so the worker can use
+a two-hop offline route for Korean dialogue and a direct English→Arabic route for
+English text. The model packages are separate downloads and are not installed by
+the lightweight test workflow. If either package is missing, processing fails
+closed. This is a practical baseline, not a claim of professional translation
+quality.
