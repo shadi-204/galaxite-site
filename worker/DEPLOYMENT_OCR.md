@@ -108,6 +108,31 @@ R2 is configured before claiming a translation job, so it will not spend OCR
 resources when the cache destination is unavailable. The bucket must not be
 public; image reads and writes are performed only by the server-side gateway.
 
+The reader receives a short-lived (5-minute) presigned GET URL for one translated
+object. The browser downloads image bytes directly from R2; the Supabase Edge
+Function does not proxy every image response. Configure this CORS policy on the
+private bucket before enabling the reader (the bucket itself remains private):
+
+```json
+[
+  {
+    "AllowedOrigins": [
+      "https://galaxite-preview.pages.dev",
+      "https://galaxitescans.com",
+      "https://www.galaxitescans.com",
+      "https://shadi-204.github.io"
+    ],
+    "AllowedMethods": ["GET", "HEAD"],
+    "AllowedHeaders": [],
+    "ExposeHeaders": ["Content-Type", "Content-Length", "Cache-Control"],
+    "MaxAgeSeconds": 3600
+  }
+]
+```
+
+Presigned URLs are temporary browser capabilities, not permanent public object
+links. Do not enable public bucket access or add R2 credentials to frontend code.
+
 ## Validation before enabling the reader
 
 1. Confirm `GET /healthz` returns healthy only after all models and Argos pairs load.
