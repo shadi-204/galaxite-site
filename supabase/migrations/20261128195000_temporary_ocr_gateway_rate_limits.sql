@@ -37,19 +37,19 @@ begin
     raise exception 'Invalid OCR rate limit' using errcode = '22023';
   end if;
 
-  insert into public.site_ocr_request_limits (
+  insert into public.site_ocr_request_limits as current_limit (
     ip_hash, window_started_at, request_count, updated_at
   )
   values (p_ip_hash, v_bucket, 1, v_now)
   on conflict (ip_hash) do update
     set window_started_at = case
-          when public.site_ocr_request_limits.window_started_at = excluded.window_started_at
+          when current_limit.window_started_at = excluded.window_started_at
             then public.site_ocr_request_limits.window_started_at
           else excluded.window_started_at
         end,
         request_count = case
           when public.site_ocr_request_limits.window_started_at = excluded.window_started_at
-            then public.site_ocr_request_limits.request_count + 1
+            then current_limit.request_count + 1
           else 1
         end,
         updated_at = excluded.updated_at
