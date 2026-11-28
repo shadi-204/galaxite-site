@@ -323,13 +323,12 @@ function reader(w, ch) {
   const currentIndex = numbers.indexOf(ch);
   const previous = numbers[currentIndex + 1] ?? null;
   const next = numbers[currentIndex - 1] ?? null;
-  const pages = (w.pages && w.pages[ch]) || [];
   const chapterTitle = chapters.find((chapter) => chapter.number === ch)?.title || `الفصل ${ch}`;
   const options = chapters.map((numberRow) => `<option value="${numberRow.number}"${numberRow.number === ch ? " selected" : ""}>${esc(numberRow.title || ("الفصل " + numberRow.number))}</option>`).join("");
   $("#app").innerHTML = `<div class="reader-topbar"><a class="back" href="#/s/${slug(w)}">← ${esc(w.title)}</a><select id="cj" aria-label="انتقل لفصل">${options}</select>
   <span><button id="zo" type="button" aria-label="إبطاء التمرير التلقائي" title="إبطاء التمرير التلقائي">−</button><button id="zi" type="button" aria-label="تسريع التمرير التلقائي" title="تسريع التمرير التلقائي">+</button></span>
   <span>${previous !== null ? `<a href="#/r/${slug(w)}/${previous}">الفصل السابق</a>` : ""}${next !== null ? `<a href="#/r/${slug(w)}/${next}">الفصل التالي</a>` : ""}</span></div>
-  <div class="prg"><i id="pg"></i></div><div class="pages" style="max-width:${store.get("zoom", 760)}px">${pages.length ? pages.map((p) => `<img src="${esc(p)}" alt="" loading="lazy">`).join("") : `<div class="page-loading skel" aria-hidden="true"></div>`}</div>
+  <div class="prg"><i id="pg"></i></div><div class="pages" style="max-width:${store.get("zoom", 760)}px"><div class="reader-empty gx-reader-state" role="status"><b>جاري تجهيز الصفحات بالعربية...</b><p>سيتم تحميل الصفحات بالترتيب أثناء القراءة.</p></div></div>
   <div class="rend"><p>نهاية ${esc(chapterTitle)}</p>${next !== null ? `<a class="cta" href="#/r/${slug(w)}/${next}">الفصل التالي ←</a>` : `<p>وصلت لأحدث فصل متاح 🎉</p>`}<button class="cta alt" id="reportChapter" type="button">الإبلاغ عن مشكلة في الفصل</button><a class="cta alt" href="#/s/${slug(w)}">كل الفصول</a></div>`;
 }
 function readerInit(w, ch) {
@@ -383,78 +382,17 @@ function readerInit(w, ch) {
   window.GALAXITE_READER_CLEANUP = removeReaderTopbarScroll;
 
   const pageBox = document.querySelector(".pages");
-  if (pageBox && window.GALAXITE_DB_CATALOG) {
-    const chapterMeta = chaptersFor(w).find((item) => item.number === Number(ch));
-    const chapterId = chapterMeta?.id || null;
-    const loadingMarkup = '<div class="page-loading skel" aria-hidden="true"></div><div class="page-loading skel" aria-hidden="true"></div>';
-    let latestPageUrls = [];
-    let retryingImages = false;
-    let retriedImagesOnce = false;
-
-    const renderPages = (urls) => {
-      if (!pageBox.isConnected) return;
-      latestPageUrls = Array.isArray(urls)
-        ? urls.filter((url) => typeof url === "string" && url.startsWith("https://"))
-        : [];
-      pageBox.innerHTML = latestPageUrls.length
-        ? latestPageUrls.map((url, i) => `<img src="${esc(url)}" alt="صفحة ${i + 1}" loading="${i < 2 ? "eager" : "lazy"}" fetchpriority="${i === 0 ? "high" : "auto"}" decoding="async" referrerpolicy="no-referrer">`).join("")
-        : '<div class="reader-empty"><b>صور الفصل غير متاحة حاليًا.</b><p>المصدر لم يرجّع صورًا عامة لهذا الفصل.</p><button class="cta alt" id="retryChapterPages" type="button">حاول مرة أخرى</button></div>';
-      pageBox.querySelectorAll("img").forEach((img) => {
-        img.addEventListener("error", () => {
-          if (retriedImagesOnce || retryingImages || !pageBox.isConnected) return;
-          retriedImagesOnce = true;
-          loadPages(true);
-        }, { once: true });
-      });
-      const retry = $("#retryChapterPages");
-      if (retry) retry.onclick = () => {
-        retriedImagesOnce = false;
-        loadPages(true);
+  if (pageBox) {
+    if (typeof window.GALAXITE_INIT_TRANSLATED_READER === "function") {
+      const cleanupTranslatedReader = window.GALAXITE_INIT_TRANSLATED_READER(w, ch, pageBox);
+      window.GALAXITE_READER_CLEANUP = () => {
+        removeReaderTopbarScroll();
+        if (typeof cleanupTranslatedReader === "function") cleanupTranslatedReader();
       };
-    };
-    const loadPages = (forceRefresh = false) => {
-      if (!pageBox.isConnected) return Promise.resolve([]);
-      retryingImages = forceRefresh;
-      pageBox.innerHTML = loadingMarkup;
-      return window.GALAXITE_DB_CATALOG.getChapterPages(w.id || slug(w), ch, chapterId, forceRefresh)
-        .then((urls) => {
-          renderPages(urls);
-          return urls;
-        })
-        .catch((error) => {
-          console.warn("Reader image request failed.", error);
-          renderPages([]);
-          return [];
-        })
-        .finally(() => { retryingImages = false; });
-    };
-
-    // Rebuild the image elements after switching Desktop/mobile viewport modes.
-    const restoreReaderImages = () => {
-      if (!pageBox.isConnected) return;
-      window.requestAnimationFrame(() => {
-        if (!pageBox.isConnected) return;
-        if (latestPageUrls.length) renderPages(latestPageUrls);
-        else if (!pageBox.querySelector(".reader-empty")) loadPages(true);
-      });
-    };
-    const readerBreakpoint = window.matchMedia("(max-width: 640px)");
-    const onVisibilityChange = () => { if (!document.hidden) restoreReaderImages(); };
-    const onPageShow = (event) => { if (event.persisted) restoreReaderImages(); };
-    if (readerBreakpoint.addEventListener) readerBreakpoint.addEventListener("change", restoreReaderImages);
-    else if (readerBreakpoint.addListener) readerBreakpoint.addListener(restoreReaderImages);
-    window.addEventListener("orientationchange", restoreReaderImages);
-    window.addEventListener("pageshow", onPageShow);
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    window.GALAXITE_READER_CLEANUP = () => {
-      removeReaderTopbarScroll();
-      if (readerBreakpoint.removeEventListener) readerBreakpoint.removeEventListener("change", restoreReaderImages);
-      else if (readerBreakpoint.removeListener) readerBreakpoint.removeListener(restoreReaderImages);
-      window.removeEventListener("orientationchange", restoreReaderImages);
-      window.removeEventListener("pageshow", onPageShow);
-      document.removeEventListener("visibilitychange", onVisibilityChange);
-    };
-    loadPages();
+    } else {
+      pageBox.textContent = "مشغل الترجمة العربية غير جاهز حاليًا.";
+      window.GALAXITE_READER_CLEANUP = removeReaderTopbarScroll;
+    }
   }
   window.onscroll = () => { const m = document.documentElement.scrollHeight - innerHeight; const b = $("#pg"); if (b) b.style.width = (m > 0 ? Math.min(100, scrollY / m * 100) : 0) + "%"; else window.onscroll = null; };
 }
