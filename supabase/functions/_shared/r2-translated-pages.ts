@@ -85,6 +85,10 @@ async function readBounded(response: Response): Promise<Uint8Array> {
   return result;
 }
 
+export function assertR2Configured(): void {
+  r2Config();
+}
+
 export async function readTranslatedPageFromR2(key: string): Promise<Uint8Array | null> {
   const config = r2Config();
   const response = await config.client.fetch(
