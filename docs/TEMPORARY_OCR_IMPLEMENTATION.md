@@ -147,7 +147,9 @@ and worker responses use no-store cache headers. The browser never receives the
 worker URL or secret.
 
 A database-backed rate limiter stores only a keyed HMAC-SHA-256 digest of the caller IP (using the server-only service key)
-and allows at most 40 page requests per minute per digest. Apply
+and allows at most 40 page requests per minute per digest. Its table has RLS
+enabled and explicit privileges are granted only to `service_role`; the RPC
+uses invoker privileges and is executable only by `service_role`. Apply
 `20261128195000_temporary_ocr_gateway_rate_limits.sql` before deploying the
 function. The function-specific `verify_jwt = false` setting is intentional
 because published chapters are publicly readable; the function performs its
