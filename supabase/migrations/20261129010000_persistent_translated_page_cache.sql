@@ -67,10 +67,9 @@ begin
         lease_token = excluded.lease_token, lease_expires_at = excluded.lease_expires_at,
         updated_at = excluded.updated_at
     where current_page.status <> 'ready'
-      and (current_page.status = 'failed'
-        or current_page.pipeline_version <> excluded.pipeline_version
-        or current_page.lease_expires_at is null
-        or current_page.lease_expires_at < now())
+      or current_page.pipeline_version <> excluded.pipeline_version
+      or current_page.lease_expires_at is null
+      or current_page.lease_expires_at < now()
   returning * into v_row;
 
   if found then
