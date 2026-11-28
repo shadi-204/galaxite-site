@@ -116,5 +116,50 @@ class TemporaryOCRProviderTests(unittest.TestCase):
                 )
 
 
+
+    def test_lama_rejects_wrong_output_spatial_shape(self):
+        class WrongOutputSession(FakeLaMaSession):
+            def run(self, output_names, feed):
+                self.last_feed = feed
+                return [np.zeros((1, 3, 256, 256), dtype=np.float32)]
+
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            source = root / "source.webp"
+            output = root / "clean.webp"
+            Image.new("RGB", (64, 64), "white").save(source, "WEBP")
+            with self.assertRaises(ProviderConfigurationError):
+                LaMaONNXInpaintingProvider(WrongOutputSession()).remove_text(
+                    source, [sample_region()], output
+                )
+
+    def test_lama_rejects_text_region_larger_than_crop_limit(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            source = root / "source.webp"
+            output = root / "clean.webp"
+            Image.new("RGB", (1400, 100), "white").save(source, "WEBP")
+            oversized = {
+                "polygon": [[10, 10], [1300, 10], [1300, 40], [10, 40]]
+            }
+            with self.assertRaises(ValueError):
+                LaMaONNXInpaintingProvider(FakeLaMaSession()).remove_text(
+                    source, [oversized], output
+                )
+
+    def test_explicit_lettering_box_rejects_non_finite_coordinates(self):
+        with self.assertRaises(ValueError):
+            PillowArabicLetteringProvider._layout_box(
+                {"lettering_box": [0, 0, float("nan"), 64]},
+                (64, 64),
+            )
+
+    def test_explicit_lettering_box_rejects_out_of_bounds_coordinates(self):
+        with self.assertRaises(ValueError):
+            PillowArabicLetteringProvider._layout_box(
+                {"lettering_box": [0, 0, 80, 64]},
+                (64, 64),
+            )
+
 if __name__ == "__main__":
     unittest.main()
