@@ -1,0 +1,25 @@
+name: Temporary OCR Edge Function typecheck
+
+on:
+  push:
+    branches:
+      - feature/temporary-ocr-reader
+  pull_request:
+    branches:
+      - feature/temporary-ocr-reader
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  edge-typecheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Typecheck temporary OCR Supabase gateway
+        run: deno check --no-lock supabase/functions/translate-chapter-page/index.ts
