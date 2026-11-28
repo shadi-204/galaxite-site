@@ -72,6 +72,16 @@ def _validate_image(data: bytes, *, max_bytes: int) -> tuple[int, int]:
     return width, height
 
 
+def _source_image_suffix(data: bytes) -> str:
+    """Return a suffix matching the validated source image's actual encoding."""
+    with Image.open(io.BytesIO(data)) as image:
+        suffixes = {"PNG": ".png", "JPEG": ".jpg", "WEBP": ".webp"}
+        try:
+            return suffixes[image.format]
+        except KeyError as exc:
+            raise PageProcessingError("Unsupported image format.") from exc
+
+
 def process_page_ephemerally(
     image_bytes: bytes,
     *,
@@ -97,7 +107,9 @@ def process_page_ephemerally(
 
     with tempfile.TemporaryDirectory(prefix="galaxite-page-", dir=temp_root) as work:
         root = Path(work)
-        source_path = root / "source.webp"
+        # Keep the temporary filename consistent with the actual bytes. Some
+        # native image readers infer the codec from the extension.
+        source_path = root / f"source{_source_image_suffix(image_bytes)}"
         clean_path = root / "clean.webp"
         output_path = root / "translated.webp"
         source_path.write_bytes(image_bytes)
