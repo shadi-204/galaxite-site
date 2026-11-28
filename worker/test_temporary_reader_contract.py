@@ -54,10 +54,11 @@ class TemporaryReaderContractTests(unittest.TestCase):
         self.assertNotIn("readTranslatedPageFromR2", gateway)
         self.assertIn("writeTranslatedPageToR2", gateway)
         self.assertIn("invalidate_site_translated_page", gateway)
-        self.assertIn("await sha256Hex(cachedBytes)", gateway)
+        self.assertIn("objectMetadata.sha256 !== metadata.sha256", gateway)
         self.assertIn("activeLease.token", gateway)
         self.assertIn("redirect: \"manual\"", adapter)
         self.assertIn("MAX_TRANSLATED_PAGE_BYTES", adapter)
+        self.assertIn("signQuery: true", adapter)
         self.assertNotIn("public-read", adapter.lower())
 
     def test_cache_migration_covers_invalidation_and_service_role_only(self):
