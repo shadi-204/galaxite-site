@@ -161,7 +161,8 @@ remove those checks.
 Required Edge Function secrets/configuration:
 - `GALAXITE_OCR_WORKER_URL`: HTTPS base URL of the private worker
 - `GALAXITE_OCR_API_TOKEN`: same random 32+ character secret configured on the worker
-- `GALAXITE_PUBLIC_KEY`: optional; defaults to the site's public publishable key
+- `SUPABASE_SECRET_KEYS` (preferred) or legacy `SUPABASE_SERVICE_ROLE_KEY`: server-side database key; new `sb_secret` keys are sent on `apikey` only
+- `SUPABASE_PUBLISHABLE_KEYS` (preferred) or `GALAXITE_PUBLIC_KEY`: public project key checked by the gateway
 
 The gateway and migration are committed only to the development branch. They
 have not been deployed, and the reader has not been modified to call them.
