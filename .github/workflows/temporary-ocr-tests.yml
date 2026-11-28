@@ -154,6 +154,35 @@ jobs:
           PRIVILEGE_RESULTS=$(psql -qAt -F '|' -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.site_translated_pages'::regclass), NOT has_table_privilege('anon', 'public.site_translated_pages', 'SELECT'), NOT has_function_privilege('anon', 'public.claim_site_translated_page(uuid,integer,text,integer)', 'EXECUTE'), NOT has_function_privilege('anon', 'public.invalidate_site_translated_page(uuid,integer,text)', 'EXECUTE'), has_table_privilege('service_role', 'public.site_translated_pages', 'INSERT');")
           printf '%s\\n' "$PRIVILEGE_RESULTS"
           test "$PRIVILEGE_RESULTS" = "t|t|t|t|t"
+      - name: Apply and verify multi-source work identity migration
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE SCHEMA IF NOT EXISTS auth;
+          CREATE TABLE auth.users (id uuid PRIMARY KEY);
+          CREATE TABLE public.site_works (id uuid PRIMARY KEY);
+          CREATE TABLE public.site_content_sources (
+            id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+            source_key text NOT NULL UNIQUE,
+            display_name text NOT NULL,
+            base_url text,
+            adapter_key text NOT NULL,
+            enabled boolean NOT NULL DEFAULT false,
+            authorization_status text NOT NULL DEFAULT 'pending',
+            created_at timestamptz NOT NULL DEFAULT now(),
+            updated_at timestamptz NOT NULL DEFAULT now()
+          );
+          CREATE OR REPLACE FUNCTION public.is_admin()
+          RETURNS boolean LANGUAGE sql STABLE AS $ SELECT false $;
+          SQL
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261129020000_multi_source_work_identity.sql
+          SOURCE_RESULTS=$(psql -qAt -F '|' -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT adapter_key, enabled, authorization_status, base_url FROM public.site_content_sources WHERE source_key='teamx';")
+          printf '%s\n' "$SOURCE_RESULTS"
+          test "$SOURCE_RESULTS" = "teamx_html|f|pending|https://olympustaff.com"
+          PRIVILEGE_RESULTS=$(psql -qAt -F '|' -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT (SELECT relrowsecurity FROM pg_class WHERE oid='public.site_work_aliases'::regclass), (SELECT relrowsecurity FROM pg_class WHERE oid='public.site_work_source_links'::regclass), (SELECT relrowsecurity FROM pg_class WHERE oid='public.site_chapter_source_links'::regclass), NOT has_table_privilege('anon','public.site_work_aliases','SELECT'), has_table_privilege('authenticated','public.site_work_aliases','SELECT');")
+          printf '%s\n' "$PRIVILEGE_RESULTS"
+          test "$PRIVILEGE_RESULTS" = "t|t|t|t|t"
       - name: Check browser JavaScript syntax
         run: |
           node --check catalog.js
