@@ -34,7 +34,7 @@ class FakeLaMaSession:
 
     def run(self, output_names, feed):
         self.last_feed = feed
-        return [np.zeros((1, 3, 512, 512), dtype=np.float32)]
+        return [np.full((1, 3, 512, 512), 128.0, dtype=np.float32)]
 
 
 class TemporaryOCRProviderTests(unittest.TestCase):
@@ -53,13 +53,15 @@ class TemporaryOCRProviderTests(unittest.TestCase):
             with Image.open(output) as result:
                 result = result.convert("RGB")
                 self.assertEqual(result.getpixel((2, 2)), (255, 255, 255))
-                self.assertLess(result.getpixel((30, 24))[0], 20)
+                self.assertTrue(120 <= result.getpixel((30, 24))[0] <= 136)
             self.assertEqual(
                 tuple(session.last_feed["image"].shape), (1, 3, 512, 512)
             )
             self.assertEqual(
                 tuple(session.last_feed["mask"].shape), (1, 1, 512, 512)
             )
+            self.assertEqual(float(session.last_feed["mask"][0, 0, 210, 250]), 1.0)
+            self.assertEqual(float(session.last_feed["image"][0, 0, 210, 250]), 0.0)
 
     def test_lama_rejects_out_of_bounds_polygon(self):
         with tempfile.TemporaryDirectory() as root:
