@@ -1,0 +1,241 @@
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
+const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+const PUBLIC_KEY =
+  Deno.env.get("GALAXITE_PUBLIC_KEY") ||
+  "sb_publishable_0_SCF5uAaN3b9oQECQLHeQ_OZwbwfN7";
+const WORKER_BASE = Deno.env.get("GALAXITE_OCR_WORKER_URL") || "";
+const WORKER_TOKEN = Deno.env.get("GALAXITE_OCR_API_TOKEN") || "";
+const MAX_SOURCE_BYTES = 18 * 1024 * 1024;
+const MAX_OUTPUT_BYTES = 24 * 1024 * 1024;
+const MAX_PAGES_PER_MINUTE = 60;
+const ALLOWED_ORIGINS = new Set([
+  "https://galaxite-preview.pages.dev",
+  "https://galaxitescans.com",
+  "https://www.galaxitescans.com",
+  "https://shadi-204.github.io",
+]);
+const PAGE_PATH = "/asura-images/chapters/";
+const requestsByIp = new Map<string, number[]>();
+
+function corsHeaders(origin: string | null): Headers {
+  const headers = new Headers({
+    "Vary": "Origin",
+    "Cache-Control": "private, no-store, no-cache, max-age=0",
+    "Pragma": "no-cache",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+  });
+  if (origin && ALLOWED_ORIGINS.has(origin)) {
+    headers.set("Access-Control-Allow-Origin", origin);
+    headers.set("Access-Control-Allow-Headers", "authorization, apikey, content-type, x-client-info");
+    headers.set("Access-Control-Allow-Methods", "POST, OPTIONS");
+  }
+  return headers;
+}
+
+function json(status: number, code: string, headers: Headers): Response {
+  const responseHeaders = new Headers(headers);
+  responseHeaders.set("Content-Type", "application/json; charset=utf-8");
+  return new Response(JSON.stringify({ error: code }), { status, headers: responseHeaders });
+}
+
+function allowRequest(ip: string): boolean {
+  const now = Date.now();
+  const recent = (requestsByIp.get(ip) || []).filter((time) => now - time < 60_000);
+  if (recent.length >= MAX_PAGES_PER_MINUTE) return false;
+  recent.push(now);
+  requestsByIp.set(ip, recent);
+  if (requestsByIp.size > 5000) {
+    for (const [key, times] of requestsByIp) {
+      if (!times.length || now - times[times.length - 1] > 120_000) requestsByIp.delete(key);
+    }
+  }
+  return true;
+}
+
+async function readLimited(response: Response, limit: number): Promise<Uint8Array> {
+  const rawLength = response.headers.get("content-length");
+  if (rawLength) {
+    const length = Number(rawLength);
+    if (!Number.isFinite(length) || length < 1 || length > limit) {
+      throw new Error("upstream_size_rejected");
+    }
+  }
+  if (!response.body) throw new Error("upstream_body_missing");
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > limit) {
+        await reader.cancel();
+        throw new Error("upstream_size_rejected");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (!total) throw new Error("upstream_body_empty");
+  const result = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    result.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return result;
+}
+
+function workerEndpoint(): string {
+  if (!WORKER_BASE || !WORKER_TOKEN || WORKER_TOKEN.length < 32) {
+    throw new Error("worker_not_configured");
+  }
+  const base = new URL(WORKER_BASE);
+  if (
+    base.protocol !== "https:" ||
+    base.username ||
+    base.password ||
+    base.search ||
+    base.hash
+  ) throw new Error("worker_url_invalid");
+  return base.toString().replace(/\/+$/, "") + "/v1/process-page";
+}
+
+Deno.serve(async (request: Request) => {
+  const origin = request.headers.get("origin");
+  const headers = corsHeaders(origin);
+
+  if (request.method === "OPTIONS") {
+    if (origin && !ALLOWED_ORIGINS.has(origin)) return json(403, "origin_not_allowed", headers);
+    return new Response(null, { status: 204, headers });
+  }
+  if (origin && !ALLOWED_ORIGINS.has(origin)) return json(403, "origin_not_allowed", headers);
+  if (request.method !== "POST") return json(405, "method_not_allowed", headers);
+  if (!PUBLIC_KEY || request.headers.get("apikey") !== PUBLIC_KEY) {
+    return json(401, "invalid_project_key", headers);
+  }
+  const rawLength = request.headers.get("content-length");
+  if (!rawLength || Number(rawLength) > 2048) return json(413, "request_too_large", headers);
+
+  const ip = request.headers.get("cf-connecting-ip") || "unknown";
+  if (!allowRequest(ip)) return json(429, "rate_limited", headers);
+
+  try {
+    const body = await request.json().catch(() => null);
+    const chapterId = typeof body?.chapterId === "string" ? body.chapterId : "";
+    const pageNumber = Number(body?.pageNumber);
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(chapterId)) {
+      return json(400, "invalid_chapter_id", headers);
+    }
+    if (!Number.isSafeInteger(pageNumber) || pageNumber < 1 || pageNumber > 200) {
+      return json(400, "invalid_page_number", headers);
+    }
+    if (!SUPABASE_URL || !SERVICE_KEY) return json(503, "database_not_configured", headers);
+
+    const db = createClient(SUPABASE_URL, SERVICE_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { data: chapter, error: chapterError } = await db
+      .from("site_chapters")
+      .select("id,work_id,is_published")
+      .eq("id", chapterId)
+      .maybeSingle();
+    if (chapterError) throw new Error("chapter_lookup_failed");
+    if (!chapter?.is_published) return json(404, "published_chapter_not_found", headers);
+
+    const { data: work, error: workError } = await db
+      .from("site_works")
+      .select("id,is_published")
+      .eq("id", chapter.work_id)
+      .maybeSingle();
+    if (workError) throw new Error("work_lookup_failed");
+    if (!work?.is_published) return json(404, "published_work_not_found", headers);
+
+    const { data: page, error: pageError } = await db
+      .from("site_chapter_pages")
+      .select("page_number,image_url")
+      .eq("chapter_id", chapterId)
+      .eq("page_number", pageNumber)
+      .maybeSingle();
+    if (pageError) throw new Error("page_lookup_failed");
+    if (!page?.image_url) return json(404, "chapter_page_not_found", headers);
+
+    let sourceUrl: URL;
+    try {
+      sourceUrl = new URL(page.image_url);
+    } catch {
+      return json(400, "page_url_invalid", headers);
+    }
+    if (
+      sourceUrl.protocol !== "https:" ||
+      sourceUrl.hostname !== "cdn.asurascans.com" ||
+      !sourceUrl.pathname.includes(PAGE_PATH) ||
+      sourceUrl.username ||
+      sourceUrl.password
+    ) return json(403, "page_host_not_allowed", headers);
+
+    const sourceController = new AbortController();
+    const sourceTimeout = setTimeout(() => sourceController.abort(), 20_000);
+    let sourceResponse: Response;
+    try {
+      sourceResponse = await fetch(sourceUrl.toString(), {
+        method: "GET",
+        redirect: "manual",
+        signal: sourceController.signal,
+        headers: { "Accept": "image/avif,image/webp,image/png,image/jpeg" },
+      });
+    } finally {
+      clearTimeout(sourceTimeout);
+    }
+    if (!sourceResponse.ok || sourceResponse.status >= 300 || sourceResponse.redirected) {
+      return json(502, "source_image_unavailable", headers);
+    }
+    const sourceType = (sourceResponse.headers.get("content-type") || "")
+      .split(";", 1)[0].trim().toLowerCase();
+    if (!["image/png", "image/jpeg", "image/webp"].includes(sourceType)) {
+      return json(415, "source_media_type_rejected", headers);
+    }
+    const sourceBytes = await readLimited(sourceResponse, MAX_SOURCE_BYTES);
+
+    const endpoint = workerEndpoint();
+    const workerController = new AbortController();
+    const workerTimeout = setTimeout(() => workerController.abort(), 180_000);
+    let workerResponse: Response;
+    try {
+      workerResponse = await fetch(endpoint, {
+        method: "POST",
+        redirect: "manual",
+        signal: workerController.signal,
+        headers: {
+          "Authorization": `Bearer ${WORKER_TOKEN}`,
+          "Content-Type": sourceType,
+          "Accept": "image/webp",
+        },
+        body: sourceBytes,
+      });
+    } finally {
+      clearTimeout(workerTimeout);
+    }
+    if (!workerResponse.ok || workerResponse.status >= 300 || workerResponse.redirected) {
+      return json(workerResponse.status === 429 ? 429 : 422, "page_translation_unavailable", headers);
+    }
+    const outputType = (workerResponse.headers.get("content-type") || "")
+      .split(";", 1)[0].trim().toLowerCase();
+    if (outputType !== "image/webp") return json(502, "worker_response_invalid", headers);
+    const outputBytes = await readLimited(workerResponse, MAX_OUTPUT_BYTES);
+    const responseHeaders = new Headers(headers);
+    responseHeaders.set("Content-Type", "image/webp");
+    responseHeaders.set("Content-Length", String(outputBytes.byteLength));
+    return new Response(outputBytes, { status: 200, headers: responseHeaders });
+  } catch (error) {
+    // Never expose source URLs, page text, secrets, or internal provider errors.
+    console.error("translate-chapter-page failed:", error instanceof Error ? error.message : "unknown");
+    return json(503, "translation_temporarily_unavailable", headers);
+  }
+});
