@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "galaxite-mobile-";
-const V = CACHE_PREFIX + "v47";
+const V = CACHE_PREFIX + "v48";
 const FILES = [
   "./",
   "./index.html",
@@ -14,7 +14,7 @@ const FILES = [
   "./engagement.js?v=32",
   "./catalog.js?v=4",
   "./app.js?v=8",
-  "./v3.js?v=11",
+  "./v3.js?v=12",
   "./v4.js?v=2",
   "./admin-embed.js",
   "./admin.html",

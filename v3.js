@@ -381,11 +381,9 @@ async function fillLatestChapterGrid(recentGrid) {
 
     const chapterRows = chapters.map((row) => {
       const number = Number(row.chapter_number);
-      const date = formatAsuraDate(row.source_published_at);
       const chapterLabel = "الفصل " + nm(number);
       return `<a class="wr" href="#/r/${slug(w)}/${number}">
         <span class="latest-chapter-label"><b>${esc(chapterLabel)}</b></span>
-        <small>${esc(date)}</small>
       </a>`;
     }).join("");
 
