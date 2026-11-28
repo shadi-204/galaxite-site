@@ -34,8 +34,9 @@ directories in the format expected by PaddleOCR 3.x. The API is intentionally
 configured with explicit local paths and will fail startup if they are absent;
 it must not download model files when a request arrives.
 
-Install Argos language packs in the worker's persistent runtime environment
-before starting the service:
+The supplied `Dockerfile.ocr` installs both Argos language packs
+while building the image, so they are available when the container starts. If
+you run the worker outside this Docker image, install them in that same runtime:
 
 ```bash
 argospm update
@@ -73,10 +74,9 @@ docker run -d --name galaxite-ocr --restart unless-stopped \
   galaxite-ocr:dev
 ```
 
-The Argos language packages must be installed in the container image or a
-persistent mounted Argos package directory before starting. This example is
-not a complete one-command deployment until the model directories and language
-packages are present.
+The Argos language packages are installed into the supplied image at build time.
+This example is not a complete one-command deployment until the local PaddleOCR,
+LaMa, and BubblePop model directories are provisioned and verified.
 
 ## Required secrets in Supabase (server-side only)
 
