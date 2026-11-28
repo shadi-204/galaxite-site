@@ -64,7 +64,7 @@ jobs:
           test "$RATE_RESULTS" = "$(printf 't\nt\nf')"
           PRIVILEGE_RESULTS=$(psql -qAt -F '|' -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT NOT has_table_privilege('anon', 'public.site_ocr_request_limits', 'SELECT'), NOT has_function_privilege('anon', 'public.consume_site_ocr_rate_limit(text,integer)', 'EXECUTE'), (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.site_ocr_request_limits'::regclass), has_table_privilege('service_role', 'public.site_ocr_request_limits', 'INSERT');")
           printf '%s\n' "$PRIVILEGE_RESULTS"
-          test "$PRIVILEGE_RESULTS" = "t|t|t|t"
+          test "$PRIVILEGE_RESULTS" = "t|t|t|t|t"
       - name: Apply and verify persistent translated-page cache migration
         env:
           PGPASSWORD: postgres
@@ -129,10 +129,29 @@ jobs:
             IF NOT claim_row.claimed THEN
               RAISE EXCEPTION 'failed page could not be retried';
             END IF;
-          END $$;
+            token := claim_row.lease_token;
+            IF NOT public.complete_site_translated_page(
+              '11111111-1111-4111-8111-111111111111', 1, token,
+              'translated/v1/chapter-1/page-1/pipeline-v2-unique.webp', 1024,
+              repeat('b', 64)
+            ) THEN
+              RAISE EXCEPTION 'second pipeline cache could not be completed';
+            END IF;
+            IF NOT public.invalidate_site_translated_page(
+              '11111111-1111-4111-8111-111111111111', 1, 'pipeline-v2'
+            ) THEN
+              RAISE EXCEPTION 'corrupt ready cache could not be invalidated';
+            END IF;
+            SELECT * INTO claim_row FROM public.claim_site_translated_page(
+              '11111111-1111-4111-8111-111111111111', 1, 'pipeline-v2', 180
+            );
+            IF NOT claim_row.claimed OR claim_row.status <> 'processing' THEN
+              RAISE EXCEPTION 'invalidated cache could not be regenerated';
+            END IF;
+          END $;
           RESET ROLE;
           SQL
-          PRIVILEGE_RESULTS=$(psql -qAt -F '|' -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.site_translated_pages'::regclass), NOT has_table_privilege('anon', 'public.site_translated_pages', 'SELECT'), NOT has_function_privilege('anon', 'public.claim_site_translated_page(uuid,integer,text,integer)', 'EXECUTE'), has_table_privilege('service_role', 'public.site_translated_pages', 'INSERT');")
+          PRIVILEGE_RESULTS=$(psql -qAt -F '|' -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.site_translated_pages'::regclass), NOT has_table_privilege('anon', 'public.site_translated_pages', 'SELECT'), NOT has_function_privilege('anon', 'public.claim_site_translated_page(uuid,integer,text,integer)', 'EXECUTE'), NOT has_function_privilege('anon', 'public.invalidate_site_translated_page(uuid,integer,text)', 'EXECUTE'), has_table_privilege('service_role', 'public.site_translated_pages', 'INSERT');")
           printf '%s\\n' "$PRIVILEGE_RESULTS"
           test "$PRIVILEGE_RESULTS" = "t|t|t|t"
       - name: Check browser JavaScript syntax
