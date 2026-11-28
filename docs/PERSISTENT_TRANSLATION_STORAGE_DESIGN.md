@@ -19,8 +19,10 @@ needed by the reader.
   assets remain in their existing source/storage location.
 - OCR worker: performs one-page processing. It is independently replaceable:
   a metered cloud worker can be used initially and a monthly VPS/GPU server later.
-- Reader/CDN: serves only ready translated images. Never silently falls back to
-  original-language pages.
+- Reader: receives a short-lived, object-scoped presigned GET URL from the gateway
+  and downloads the WebP directly from private R2 with bucket CORS. The gateway
+  does not proxy image bytes on cache hits. Never silently fall back to original
+  language pages.
 
 ## Request lifecycle
 
@@ -83,8 +85,10 @@ never from user-provided path segments.
 1. Commit metadata migration and storage contract/tests on
    feature/temporary-ocr-reader only.
 2. Implement and test the private R2 adapter and gateway cache-hit/miss flow.
-3. Add a controlled R2 bucket, credentials, CORS/custom domain and lifecycle rules
-   only after explicit approval.
+3. Add a controlled private R2 bucket, least-privilege credentials, exact-origin
+   GET/HEAD CORS rules and lifecycle rules only after explicit approval. The reader
+   uses short-lived presigned S3 API URLs; a public bucket/custom domain is not
+   required for this private delivery path.
 4. Test with a small number of licensed pages and concurrent duplicate requests.
 5. Run real-page visual QA and load/cost tests before public enablement.
 6. Later move OCR to a fixed-monthly VPS/GPU without changing the R2 object contract.
