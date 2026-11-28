@@ -15,6 +15,7 @@ create index if not exists site_ocr_request_limits_updated_idx
 
 alter table public.site_ocr_request_limits enable row level security;
 revoke all on public.site_ocr_request_limits from public, anon, authenticated;
+grant select, insert, update, delete on public.site_ocr_request_limits to service_role;
 
 create or replace function public.consume_site_ocr_rate_limit(
   p_ip_hash text,
@@ -22,7 +23,7 @@ create or replace function public.consume_site_ocr_rate_limit(
 )
 returns boolean
 language plpgsql
-security definer
+security invoker
 set search_path = public
 as $function$
 declare
