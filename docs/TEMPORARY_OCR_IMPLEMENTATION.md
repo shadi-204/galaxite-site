@@ -156,8 +156,9 @@ directly to the worker.
 `supabase/functions/translate-chapter-page/index.ts` is the trusted gateway
 for the private worker. The browser sends only a chapter UUID and page number.
 The Edge Function checks that both the chapter and its work are published,
-loads the registered page URL from `site_chapter_pages`, and accepts only
-HTTPS images from the exact Asura chapter-image CDN host/path. It rejects
+blocks `is_premium=true` chapters until subscription identity checks are
+implemented, loads the registered page URL from `site_chapter_pages`, and
+accepts only HTTPS images from the exact Asura chapter-image CDN host/path. It rejects
 redirects, unsupported MIME types, and oversized source/output bodies.
 
 The function forwards the fetched image bytes to the private worker with the
