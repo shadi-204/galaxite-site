@@ -174,13 +174,17 @@ async function databaseRequest(path: string, init: RequestInit = {}): Promise<an
 }
 
 function encodeStorageObjectPath(raw: string): string {
-  if (!raw || raw.length > 1024 || raw.startsWith("/") || raw.includes("\\")) {
-    throw new Error("storage_path_invalid");
-  }
+  if (
+    !raw || raw.length > 1024 || raw.startsWith("/") ||
+    raw.includes(String.fromCharCode(92))
+  ) throw new Error("storage_path_invalid");
   const segments = raw.split("/");
   if (segments.some((segment) =>
     !segment || segment === "." || segment === ".." ||
-    /[\\u0000-\\u001f\\u007f]/.test(segment)
+    Array.from(segment).some((character) => {
+      const code = character.charCodeAt(0);
+      return code < 32 || code === 127;
+    })
   )) throw new Error("storage_path_invalid");
   return segments.map((segment) => encodeURIComponent(segment)).join("/");
 }
