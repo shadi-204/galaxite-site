@@ -246,7 +246,7 @@ class BubblePopArabicLetteringProvider:
         self.shrink_px = shrink_px
 
     @staticmethod
-    def _fill_holes(mask: np.ndarray, cv2) -> np.ndarray:
+    def _fill_holes(mask: np.ndarray, cv2, np) -> np.ndarray:
         padded = cv2.copyMakeBorder(
             mask, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0
         )
@@ -337,7 +337,7 @@ class BubblePopArabicLetteringProvider:
             if score >= self.min_score:
                 accepted[region] = 255
 
-        accepted = self._fill_holes(accepted, cv2)
+        accepted = self._fill_holes(accepted, cv2, np)
         if self.shrink_px:
             kernel_size = self.shrink_px * 2 + 1
             kernel = cv2.getStructuringElement(
