@@ -88,12 +88,6 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
   return Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-function imageResponse(bytes: Uint8Array, headers: Headers): Response {
-  const responseHeaders = new Headers(headers);
-  responseHeaders.set('Content-Type', 'image/webp');
-  responseHeaders.set('Content-Length', String(bytes.byteLength));
-  return new Response(asArrayBuffer(bytes), { status: 200, headers: responseHeaders });
-}
 function asArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   return bytes.buffer.slice(
     bytes.byteOffset,
