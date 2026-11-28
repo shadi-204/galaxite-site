@@ -216,3 +216,10 @@ This verifies that the selected components can complete one synthetic page toget
 - Page numbering must be a complete 1..N sequence within the gateway's 200-page limit. An incomplete or invalid sequence fails the chapter rather than silently omitting a page.
 
 This is front-end code integration only. The private worker, Supabase function, secrets, and rate-limit migration have not been deployed or configured live. Until those services are deployed and tested on a real licensed page, the public website is not an active automatic Arabic translator.
+
+
+### Source-image URL privacy and Storage compatibility
+
+The reader's page-discovery request now uses `metadataOnly: true` with the existing chapter-image refresh function. In this mode, that function returns only ordered page numbers, not original CDN URLs or signed Storage URLs. Existing non-reader uses retain their prior URL response when they do not request metadata-only mode.
+
+The translation gateway can fetch either an allowlisted Asura CDN image URL or an existing private object in the `galaxite-chapters` Storage bucket using its server-side project key. It validates the object path and reads the image only for in-memory processing; it does not write the original or translated page bytes to Storage.
