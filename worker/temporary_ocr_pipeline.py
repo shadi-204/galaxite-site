@@ -7,6 +7,7 @@ calling it. No provider is silently substituted when a stage is unavailable.
 from __future__ import annotations
 
 import io
+import math
 import tempfile
 from pathlib import Path
 from typing import Any, Protocol
@@ -16,6 +17,7 @@ from PIL import Image
 MAX_INPUT_BYTES = 18 * 1024 * 1024
 MAX_OUTPUT_BYTES = 24 * 1024 * 1024
 MIN_CONFIDENCE = 0.75
+MAX_REGIONS_PER_PAGE = 200
 
 
 def detect_source_language(text: str) -> str | None:
@@ -91,7 +93,7 @@ def process_page_ephemerally(
         raise PageProcessingError("Only Arabic output is enabled for this reader.")
     if not 0.0 <= min_confidence <= 1.0:
         raise ValueError("min_confidence must be between 0 and 1.")
-    _validate_image(image_bytes, max_bytes=MAX_INPUT_BYTES)
+    image_width, image_height = _validate_image(image_bytes, max_bytes=MAX_INPUT_BYTES)
 
     with tempfile.TemporaryDirectory(prefix="galaxite-page-", dir=temp_root) as work:
         root = Path(work)
@@ -108,16 +110,31 @@ def process_page_ephemerally(
         # the source page contains no untranslated lettering.
         if not regions:
             raise PageProcessingError("No readable text regions; manual review required.")
+        if len(regions) > MAX_REGIONS_PER_PAGE:
+            raise PageProcessingError("Too many text regions on one page.")
 
-        translated: list[dict[str, Any]] = []
-        for region in regions:
+        translated: list[dict[str, Any]] = []        for region in regions:
             try:
+                if not isinstance(region, dict):
+                    raise PageProcessingError("OCR returned an invalid region.")
                 confidence = float(region.get("confidence", 0))
                 text = str(region.get("text", "")).strip()
                 polygon = region.get("polygon")
-                if not text or confidence < min_confidence or not isinstance(polygon, list) or len(polygon) < 3:
-                    raise PageProcessingError("OCR confidence or coordinates require review.")
-                detected_language = source_language or detect_source_language(text)
+                valid_polygon = isinstance(polygon, list) and len(polygon) >= 3
+                if valid_polygon:
+                    try:
+                        points = [(float(point[0]), float(point[1])) for point in polygon]
+                        valid_polygon = all(
+                            math.isfinite(x) and math.isfinite(y)
+                            and 0 <= x <= image_width and 0 <= y <= image_height
+                            for x, y in points
+                        )
+                    except (TypeError, ValueError, IndexError):
+                        valid_polygon = False
+                if (not text or not math.isfinite(confidence)
+                        or confidence < min_confidence or confidence > 1
+                        or not valid_polygon):
+                    raise PageProcessingError("OCR confidence or coordinates require review.")                detected_language = source_language or detect_source_language(text)
                 if not detected_language:
                     raise PageProcessingError("Could not identify the source language safely.")
                 arabic = translator.translate(
@@ -135,11 +152,14 @@ def process_page_ephemerally(
 
         try:
             inpainting.remove_text(source_path, translated, clean_path)
+            if clean_path.stat().st_size > MAX_INPUT_BYTES:
+                raise PageProcessingError("Cleaned image exceeds the configured byte limit.")
             _validate_image(clean_path.read_bytes(), max_bytes=MAX_INPUT_BYTES)
             lettering.render(clean_path, translated, output_path)
+            if output_path.stat().st_size > MAX_OUTPUT_BYTES:
+                raise PageProcessingError("Translated image exceeds the configured byte limit.")
             result = output_path.read_bytes()
-            _validate_image(result, max_bytes=MAX_OUTPUT_BYTES)
-        except PageProcessingError:
+            _validate_image(result, max_bytes=MAX_OUTPUT_BYTES)        except PageProcessingError:
             raise
         except Exception as exc:
             raise PageProcessingError("Image cleanup or Arabic lettering failed.") from exc
