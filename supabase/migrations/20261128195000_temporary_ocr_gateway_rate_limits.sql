@@ -15,6 +15,7 @@ create index if not exists site_ocr_request_limits_updated_idx
 
 alter table public.site_ocr_request_limits enable row level security;
 revoke all on public.site_ocr_request_limits from public, anon, authenticated;
+grant usage on schema public to service_role;
 grant select, insert, update, delete on public.site_ocr_request_limits to service_role;
 
 create or replace function public.consume_site_ocr_rate_limit(
