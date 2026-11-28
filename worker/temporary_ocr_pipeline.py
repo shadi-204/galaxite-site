@@ -113,7 +113,8 @@ def process_page_ephemerally(
         if len(regions) > MAX_REGIONS_PER_PAGE:
             raise PageProcessingError("Too many text regions on one page.")
 
-        translated: list[dict[str, Any]] = []        for region in regions:
+        translated: list[dict[str, Any]] = []
+        for region in regions:
             try:
                 if not isinstance(region, dict):
                     raise PageProcessingError("OCR returned an invalid region.")
@@ -134,7 +135,8 @@ def process_page_ephemerally(
                 if (not text or not math.isfinite(confidence)
                         or confidence < min_confidence or confidence > 1
                         or not valid_polygon):
-                    raise PageProcessingError("OCR confidence or coordinates require review.")                detected_language = source_language or detect_source_language(text)
+                    raise PageProcessingError("OCR confidence or coordinates require review.")
+                detected_language = source_language or detect_source_language(text)
                 if not detected_language:
                     raise PageProcessingError("Could not identify the source language safely.")
                 arabic = translator.translate(
@@ -159,7 +161,8 @@ def process_page_ephemerally(
             if output_path.stat().st_size > MAX_OUTPUT_BYTES:
                 raise PageProcessingError("Translated image exceeds the configured byte limit.")
             result = output_path.read_bytes()
-            _validate_image(result, max_bytes=MAX_OUTPUT_BYTES)        except PageProcessingError:
+            _validate_image(result, max_bytes=MAX_OUTPUT_BYTES)
+        except PageProcessingError:
             raise
         except Exception as exc:
             raise PageProcessingError("Image cleanup or Arabic lettering failed.") from exc
