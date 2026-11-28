@@ -93,6 +93,35 @@ download them in GitHub Actions or commit model files to the repository. If eith
 required pair is missing, translation fails closed and the page is not returned
 as a successful Arabic result.
 
+
+### Optional LaMa cleanup and Arabic lettering providers
+
+`temporary_ocr_providers.py` contains two opt-in local providers:
+
+- `LaMaONNXInpaintingProvider` runs a preloaded ONNX Runtime session on 512×512 square crops around OCR polygons. It dilates the mask, zeros masked input pixels as required by the model, and composites the reconstruction only through the mask so the rest of the page is preserved.
+- `PillowArabicLetteringProvider` uses Pillow's RAQM engine for Arabic shaping and right-to-left layout. It requires an explicit Arabic font path and refuses to render if RAQM is unavailable or the text cannot fit.
+
+The selected model candidate is `sapienkit/LaMa-ONNX` (`lama_fp32.onnx`), whose model card documents the image/mask tensor contract and Apache-2.0 license. The model is about 208 MB and is **not** downloaded by the app, CI, or this repository. Download it manually to a private worker model directory only when you are ready to test:
+
+```bash
+mkdir -p /opt/galaxite/models
+curl -L 'https://huggingface.co/sapienkit/LaMa-ONNX/resolve/main/lama_fp32.onnx' -o /opt/galaxite/models/lama_fp32.onnx
+echo '1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6  /opt/galaxite/models/lama_fp32.onnx' | sha256sum -c -
+```
+
+Install the optional runtime separately from the ingestion worker:
+
+```bash
+python -m pip install -r worker/requirements-ocr-providers.txt
+sudo apt-get install -y fonts-noto-core
+fc-match -f '%{file}\n' 'Noto Sans Arabic' | head -n 1
+```
+
+Pass the verified model path to `create_lama_session(...)`, then pass the session to `LaMaONNXInpaintingProvider`. Pass the resolved Arabic font file to `PillowArabicLetteringProvider`. Do not commit the model or font files. The model card identifies the LaMa/ONNX model as Apache-2.0 and requests Places2 attribution; preserve the license/attribution notice when distributing the model.
+
+**Important limitation:** OCR polygons identify text bounds, not necessarily the full speech-bubble interior. The current lettering provider accepts an explicit `lettering_box`; otherwise it uses an expanded OCR box as a pilot heuristic. A bubble/inner-box detector and visual QA on real Galaxite pages are still required. Never publish these results automatically.
+
+
 ## Safety and failure handling
 
 - No automatic publishing.
