@@ -1,4 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { assertR2Configured, deleteTranslatedPageFromR2, readTranslatedPageFromR2, writeTranslatedPageToR2 } from "../_shared/r2-translated-pages.ts";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 
 function namedKey(raw: string | undefined, fallback: string): string {
@@ -27,6 +28,7 @@ const WORKER_TOKEN = Deno.env.get("GALAXITE_OCR_API_TOKEN") || "";
 const MAX_SOURCE_BYTES = 18 * 1024 * 1024;
 const MAX_OUTPUT_BYTES = 24 * 1024 * 1024;
 const MAX_PAGES_PER_MINUTE = 40;
+const PIPELINE_VERSION = "arabic-v1";
 const ALLOWED_ORIGINS = new Set([
   "https://galaxite-preview.pages.dev",
   "https://galaxitescans.com",
@@ -75,6 +77,17 @@ async function hashClientIp(ip: string, secret: string): Promise<string> {
     .join("");
 }
 
+async function sha256Hex(bytes: Uint8Array): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', asArrayBuffer(bytes));
+  return Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function imageResponse(bytes: Uint8Array, headers: Headers): Response {
+  const responseHeaders = new Headers(headers);
+  responseHeaders.set('Content-Type', 'image/webp');
+  responseHeaders.set('Content-Length', String(bytes.byteLength));
+  return new Response(asArrayBuffer(bytes), { status: 200, headers: responseHeaders });
+}
 function asArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   return bytes.buffer.slice(
     bytes.byteOffset,
@@ -224,6 +237,8 @@ Deno.serve(async (request: Request) => {
     return json(413, "request_too_large", headers);
   }
 
+  let activeLease: { chapterId: string; pageNumber: number; token: string } | null = null;
+  let uploadedObjectKey: string | null = null;
   try {
     let body: any;
     try {
@@ -272,6 +287,36 @@ Deno.serve(async (request: Request) => {
       return json(404, "chapter_page_not_found", headers);
     }
 
+    // Do not consume OCR resources until private R2 is configured.
+    assertR2Configured();
+    const claimRows = await databaseRequest("rpc/claim_site_translated_page", {
+      method: 'POST',
+      body: JSON.stringify({ p_chapter_id: chapterId, p_page_number: pageNumber, p_pipeline_version: PIPELINE_VERSION, p_lease_seconds: 180 }),
+    });
+    const claim = Array.isArray(claimRows) ? claimRows[0] : claimRows;
+    if (!claim || typeof claim.claimed !== "boolean") throw new Error("translation_cache_claim_invalid");
+
+    if (!claim.claimed) {
+      if (claim.status === "ready" && typeof claim.object_key === "string") {
+        const metadataRows = await databaseRequest(
+          "site_translated_pages?select=content_type,byte_size,sha256&chapter_id=eq." + encodeURIComponent(chapterId) + "&page_number=eq." + pageNumber + "&status=eq.ready&pipeline_version=eq." + encodeURIComponent(PIPELINE_VERSION) + "&limit=1"
+        );
+        const metadata = Array.isArray(metadataRows) ? metadataRows[0] : null;
+        if (!metadata || metadata.content_type !== "image/webp") throw new Error("translation_cache_metadata_missing");
+        const cachedBytes = await readTranslatedPageFromR2(claim.object_key);
+        if (!cachedBytes || cachedBytes.byteLength !== Number(metadata.byte_size) || await sha256Hex(cachedBytes) !== metadata.sha256) {
+          throw new Error("translation_cache_object_invalid");
+        }
+        await databaseRequest("rpc/touch_site_translated_page", { method: "POST", body: JSON.stringify({ p_chapter_id: chapterId, p_page_number: pageNumber }) });
+        return imageResponse(cachedBytes, headers);
+      }
+      const retryHeaders = new Headers(headers);
+      retryHeaders.set('Retry-After', '4');
+      return json(429, "translation_already_processing", retryHeaders);
+    }
+
+    if (typeof claim.lease_token !== "string") throw new Error("translation_cache_lease_missing");
+    activeLease = { chapterId, pageNumber, token: claim.lease_token };
     const endpoint = workerEndpoint();
     const sourceController = new AbortController();
     const sourceTimeout = setTimeout(() => sourceController.abort(), 20_000);
@@ -366,12 +411,27 @@ Deno.serve(async (request: Request) => {
     } finally {
       clearTimeout(workerTimeout);
     }
-    const responseHeaders = new Headers(headers);
-    responseHeaders.set("Content-Type", "image/webp");
-    responseHeaders.set("Content-Length", String(outputBytes.byteLength));
-    return new Response(asArrayBuffer(outputBytes), { status: 200, headers: responseHeaders });
+    const objectKey = 'translated/v1/' + chapterId + '/page-' + pageNumber + '/' + PIPELINE_VERSION + '.webp';
+    const outputSha256 = await sha256Hex(outputBytes);
+    await writeTranslatedPageToR2(objectKey, outputBytes, outputSha256);
+    uploadedObjectKey = objectKey;
+    const completed = await databaseRequest("rpc/complete_site_translated_page", {
+      method: 'POST',
+      body: JSON.stringify({ p_chapter_id: chapterId, p_page_number: pageNumber, p_lease_token: activeLease.token, p_object_key: objectKey, p_byte_size: outputBytes.byteLength, p_sha256: outputSha256 }),
+    });
+    if (completed !== true) throw new Error("translation_cache_lease_completion_failed");
+    activeLease = null;
+    uploadedObjectKey = null;
+    return imageResponse(outputBytes, headers);
   } catch (error) {
-    // Never expose source URLs, page text, secrets, or internal provider errors.
+    if (activeLease) {
+      try {
+        await databaseRequest("rpc/fail_site_translated_page", { method: "POST", body: JSON.stringify({ p_chapter_id: activeLease.chapterId, p_page_number: activeLease.pageNumber, p_lease_token: activeLease.token }) });
+      } catch { /* Lease expiry remains the recovery path. */ }
+    }
+    if (uploadedObjectKey) {
+      try { await deleteTranslatedPageFromR2(uploadedObjectKey); } catch { /* Orphan cleanup can retry later. */ }
+    }
     console.error("translate-chapter-page failed:", error instanceof Error ? error.message : "unknown");
     return json(503, "translation_temporarily_unavailable", headers);
   }
