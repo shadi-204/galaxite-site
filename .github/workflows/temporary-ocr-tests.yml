@@ -102,71 +102,11 @@ jobs:
           argospm update
           argospm install translate-ko_en
           argospm install translate-en_ar
-      - name: Initialize real models and run CPU inference smoke tests
+      - name: Run real OCR-to-Arabic page pipeline on a synthetic manga page
         env:
           GALAXITE_LAMA_MODEL: /tmp/galaxite-models/lama_fp32.onnx
           GALAXITE_BUBBLE_MODEL: /tmp/galaxite-models/model_fp16.onnx
-        run: |
-          python - <<'PY'
-          import json
-          import os
-          import tempfile
-          from pathlib import Path
-
-          import numpy as np
-          import onnxruntime as ort
-          from PIL import Image, ImageDraw, ImageFont
-
-          from worker.temporary_ocr_providers import create_bubble_session, create_lama_session
-          from worker.temporary_ocr_pipeline import ArgosTranslationProvider
-          from worker.paddle_ocr_batch import build_ocr_engine, normalize_prediction
-
-          lama = create_lama_session(os.environ["GALAXITE_LAMA_MODEL"])
-          bubble = create_bubble_session(os.environ["GALAXITE_BUBBLE_MODEL"])
-          assert len(lama.get_inputs()) == 2, "Unexpected LaMa input contract"
-          assert len(bubble.get_inputs()) == 1, "Unexpected BubblePop input contract"
-          assert len(bubble.get_outputs()) >= 1, "BubblePop output is missing"
-
-          lama_inputs = {item.name: item for item in lama.get_inputs()}
-          lama_result = lama.run(None, {
-              lama_inputs["image"].name: np.zeros((1, 3, 512, 512), dtype=np.float32),
-              lama_inputs["mask"].name: np.zeros((1, 1, 512, 512), dtype=np.float32),
-          })[0]
-          assert tuple(lama_result.shape) == (1, 3, 512, 512), "LaMa CPU inference shape mismatch"
-
-          bubble_input = bubble.get_inputs()[0]
-          bubble_result = bubble.run(None, {
-              bubble_input.name: np.zeros((1, 1024, 768, 1), dtype=np.float16),
-          })[0]
-          assert tuple(bubble_result.shape) == (1, 1024, 768, 3), "BubblePop CPU inference shape mismatch"
-
-          translator = ArgosTranslationProvider()
-          assert translator.translate("Hello world", source_language="en", target_language="ar").strip()
-          assert translator.translate("안녕하세요", source_language="ko", target_language="ar").strip()
-
-          engine = build_ocr_engine()
-          with tempfile.TemporaryDirectory(prefix="galaxite-ocr-smoke-") as tmp:
-              page = Path(tmp) / "sample-page.png"
-              image = Image.new("RGB", (1200, 800), "white")
-              draw = ImageDraw.Draw(image)
-              font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 72)
-              draw.text((120, 180), "GALAXITE TEST 123", fill="black", font=font)
-              image.save(page)
-              predictions = list(engine.predict(input=str(page)))
-              assert predictions, "PaddleOCR returned no prediction object"
-              normalized = normalize_prediction(page, predictions[0], 1200, 800)
-
-          print(json.dumps({
-              "lama_model_loaded": True,
-              "bubblepop_model_loaded": True,
-              "argos_en_ar": "passed",
-              "argos_ko_en_ar": "passed",
-              "paddleocr_model_initialized": True,
-              "paddleocr_inference_returned": True,
-              "synthetic_page_text_regions": normalized["region_count"],
-              "note": "Synthetic smoke test only; no real manga image was downloaded or stored.",
-          }, ensure_ascii=False, indent=2))
-          PY
+        run: python -m worker.real_model_smoke
       - name: Remove downloaded model files
         if: always()
         run: rm -rf /tmp/galaxite-models
