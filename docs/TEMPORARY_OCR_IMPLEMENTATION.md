@@ -106,7 +106,15 @@ The worker loads only local PaddleOCR detection/recognition model directories,
 a local LaMa ONNX file, and a local Arabic font path supplied through server
 environment variables. It does not download model weights at startup. The API
 token is read only from `GALAXITE_OCR_API_TOKEN` and must be at least 32
-characters; never place it in browser code or Git.
+characters; never place it in browser code or Git. The worker is deliberately
+single-page-at-a-time on CPU, applies a 30-second request-body read timeout, and
+does not log request headers or page content.
+
+GitHub Actions run `46186248653` passed on commit
+`ab7b9cd8b84c563b8289e13fcc5981edcac93e94`: Python syntax checks passed and
+all 44 worker tests passed, including HTTP authentication, byte limits,
+no-store responses, unsupported methods/paths, generic error handling, and the
+strict lettering-box gate.
 
 **Important safety stop:** the current OCR adapter returns text polygons, not
 speech-bubble interior boxes. The API therefore requires an explicit
