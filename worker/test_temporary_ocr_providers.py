@@ -6,6 +6,7 @@ import numpy as np
 from PIL import Image, features
 
 from temporary_ocr_providers import (
+    BubblePopArabicLetteringProvider,
     LaMaONNXInpaintingProvider,
     PillowArabicLetteringProvider,
     ProviderConfigurationError,
@@ -35,6 +36,40 @@ class FakeLaMaSession:
     def run(self, output_names, feed):
         self.last_feed = feed
         return [np.full((1, 3, 512, 512), 128.0, dtype=np.float32)]
+
+
+
+class FakeBubbleInput:
+    name = "image"
+    type = "tensor(float16)"
+    shape = [1, 1024, 768, 1]
+
+
+class FakeBubbleSession:
+    def __init__(self, wrong_shape=False):
+        self.last_feed = None
+        self.wrong_shape = wrong_shape
+
+    def get_inputs(self):
+        return [FakeBubbleInput()]
+
+    def run(self, output_names, feed):
+        self.last_feed = feed
+        if self.wrong_shape:
+            return [np.zeros((1, 3, 512, 512), dtype=np.float32)]
+        logits = np.full((1, 1024, 768, 3), -10.0, dtype=np.float32)
+        # A rectangular synthetic balloon maps to x/y 10..55 on a 64px page.
+        logits[0, 248:788, 120:660, 0] = 10.0
+        logits[0, 248:788, 120:660, 2] = 10.0
+        return [logits]
+
+
+class RecordingLetteringProvider:
+    def __init__(self):
+        self.regions = None
+
+    def render(self, image_path, regions, output_path):
+        self.regions = regions
 
 
 class TemporaryOCRProviderTests(unittest.TestCase):
@@ -160,6 +195,78 @@ class TemporaryOCRProviderTests(unittest.TestCase):
                 {"lettering_box": [0, 0, 80, 64]},
                 (64, 64),
             )
+
+
+    def test_bubblepop_groups_lines_and_builds_verified_inner_box(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            source = root / "clean.webp"
+            output = root / "lettered.webp"
+            Image.new("RGB", (64, 64), "white").save(source, "WEBP")
+            session = FakeBubbleSession()
+            delegate = RecordingLetteringProvider()
+            provider = BubblePopArabicLetteringProvider(session, delegate)
+            regions = [
+                {
+                    "polygon": [[24, 24], [40, 24], [40, 32], [24, 32]],
+                    "translated_text": "مرحبا",
+                },
+                {
+                    "polygon": [[24, 35], [40, 35], [40, 43], [24, 43]],
+                    "translated_text": "بك",
+                },
+            ]
+            provider.render(source, regions, output)
+
+            self.assertEqual(session.last_feed["image"].dtype, np.float16)
+            self.assertEqual(tuple(session.last_feed["image"].shape), (1, 1024, 768, 1))
+            self.assertEqual(len(delegate.regions), 1)
+            rendered = delegate.regions[0]
+            self.assertEqual(rendered["translated_text"], "مرحبا\\nبك")
+            left, top, right, bottom = rendered["lettering_box"]
+            self.assertLessEqual(left, 24)
+            self.assertLessEqual(top, 24)
+            self.assertGreaterEqual(right, 40)
+            self.assertGreaterEqual(bottom, 43)
+            self.assertGreaterEqual(left, 10)
+            self.assertGreaterEqual(top, 10)
+            self.assertLessEqual(right, 55)
+            self.assertLessEqual(bottom, 55)
+
+    def test_bubblepop_rejects_ocr_text_outside_any_detected_bubble(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            source = root / "clean.webp"
+            output = root / "lettered.webp"
+            Image.new("RGB", (64, 64), "white").save(source, "WEBP")
+            provider = BubblePopArabicLetteringProvider(
+                FakeBubbleSession(), RecordingLetteringProvider()
+            )
+            outside = {
+                "polygon": [[1, 1], [6, 1], [6, 6], [1, 6]],
+                "translated_text": "نص خارج الفقاعة",
+            }
+            with self.assertRaises(ValueError):
+                provider.render(source, [outside], output)
+
+    def test_bubblepop_rejects_wrong_model_output_shape(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            source = root / "clean.webp"
+            output = root / "lettered.webp"
+            Image.new("RGB", (64, 64), "white").save(source, "WEBP")
+            provider = BubblePopArabicLetteringProvider(
+                FakeBubbleSession(wrong_shape=True), RecordingLetteringProvider()
+            )
+            with self.assertRaises(ProviderConfigurationError):
+                provider.render(
+                    source,
+                    [{
+                        "polygon": [[24, 24], [40, 24], [40, 32], [24, 32]],
+                        "translated_text": "مرحبا",
+                    }],
+                    output,
+                )
 
 if __name__ == "__main__":
     unittest.main()
