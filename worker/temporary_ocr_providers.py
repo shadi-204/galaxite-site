@@ -78,9 +78,11 @@ class LaMaONNXInpaintingProvider:
         except ImportError as exc:
             raise ProviderConfigurationError("numpy is required for LaMa inference.") from exc
 
-        inputs = self.session.get_inputs()
-        if len(inputs) < 2:
-            raise ProviderConfigurationError("LaMa model must accept image and mask inputs.")
+        inputs = {item.name: item for item in self.session.get_inputs()}
+        if "image" not in inputs or "mask" not in inputs:
+            raise ProviderConfigurationError(
+                "LaMa model inputs must be named 'image' and 'mask'."
+            )
         image_array = np.asarray(patch.convert("RGB").resize(
             (MODEL_SIZE, MODEL_SIZE), Image.Resampling.BICUBIC
         ), dtype=np.float32) / 255.0
@@ -90,8 +92,8 @@ class LaMaONNXInpaintingProvider:
         # LaMa expects the erased pixels to be zeroed in the image tensor.
         image_array[mask_array > 0.5] = 0.0
         feed = {
-            inputs[0].name: np.transpose(image_array, (2, 0, 1))[None, ...],
-            inputs[1].name: mask_array[None, None, ...],
+            inputs["image"].name: np.transpose(image_array, (2, 0, 1))[None, ...],
+            inputs["mask"].name: mask_array[None, None, ...],
         }
         try:
             outputs = self.session.run(None, feed)
@@ -103,10 +105,7 @@ class LaMaONNXInpaintingProvider:
         if not np.isfinite(raw).all():
             raise ProviderConfigurationError("LaMa returned non-finite pixels.")
         restored = raw[0].transpose(1, 2, 0)
-        # The selected Apache-2.0 LaMa ONNX exports return RGB in 0..255.
-        # Also tolerate normalized 0..1 outputs from compatible test exports.
-        if float(restored.max()) <= 1.5:
-            restored = restored * 255.0
+        # The selected Apache-2.0 LaMa ONNX export returns RGB in 0..255.
         restored = np.clip(restored, 0.0, 255.0).round().astype("uint8")
         return Image.fromarray(restored, mode="RGB").resize(
             patch.size, Image.Resampling.BICUBIC
