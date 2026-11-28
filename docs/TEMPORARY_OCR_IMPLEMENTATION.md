@@ -114,7 +114,10 @@ GitHub Actions run `46186248653` passed on commit
 `ab7b9cd8b84c563b8289e13fcc5981edcac93e94`: Python syntax checks passed and
 all 44 worker tests passed, including HTTP authentication, byte limits,
 no-store responses, unsupported methods/paths, generic error handling, and the
-strict lettering-box gate.
+strict lettering-box gate. The same CI workflow now also runs Deno typechecking
+for the Supabase gateway; run `46186944220` on commit
+`045a2e7f0233bef962771e8462d59b7b9171413b` passed both the 44 Python tests
+and the Edge Function typecheck.
 
 **Important safety stop:** the current OCR adapter returns text polygons, not
 speech-bubble interior boxes. The API therefore requires an explicit
