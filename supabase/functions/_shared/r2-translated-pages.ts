@@ -10,6 +10,9 @@ function requiredEnv(name: string): string {
 
 function r2Config() {
   const accountId = requiredEnv("GALAXITE_R2_ACCOUNT_ID");
+  if (!/^[a-f0-9]{32}$/i.test(accountId)) {
+    throw new Error("r2_account_id_invalid");
+  }
   const bucket = requiredEnv("GALAXITE_R2_BUCKET");
   if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket)) {
     throw new Error("r2_bucket_invalid");
@@ -22,6 +25,7 @@ function r2Config() {
       secretAccessKey: requiredEnv("GALAXITE_R2_SECRET_ACCESS_KEY"),
       service: "s3",
       region: "auto",
+      retries: 1,
     }),
   };
 }
@@ -47,6 +51,48 @@ function asArrayBuffer(bytes: Uint8Array): ArrayBuffer {
     bytes.byteOffset,
     bytes.byteOffset + bytes.byteLength,
   ) as ArrayBuffer;
+}
+
+export function assertR2Configured(): void {
+  r2Config();
+}
+
+export async function getTranslatedPageMetadata(key: string): Promise<{
+  contentLength: number;
+  contentType: string;
+  sha256: string;
+} | null> {
+  const config = r2Config();
+  const response = await config.client.fetch(
+    objectUrl(config.endpoint, config.bucket, key),
+    { method: "HEAD", redirect: "manual" },
+  );
+  if (response.status === 404) return null;
+  if (!response.ok || response.redirected) throw new Error("r2_head_failed");
+  const contentLength = Number(response.headers.get("content-length") || "");
+  const contentType = (response.headers.get("content-type") || "")
+    .split(";", 1)[0].trim().toLowerCase();
+  const sha256 = (response.headers.get("x-amz-meta-sha256") || "").trim().toLowerCase();
+  // The gateway compares these values with Postgres and invalidates malformed
+  // ready entries so the next request can regenerate them instead of looping.
+  return { contentLength, contentType, sha256 };
+}
+
+export async function getTranslatedPageReadUrl(
+  key: string,
+  expiresSeconds = 300,
+): Promise<string> {
+  if (!Number.isSafeInteger(expiresSeconds) || expiresSeconds < 60 || expiresSeconds > 900) {
+    throw new Error("r2_signed_url_expiry_invalid");
+  }
+  const config = r2Config();
+  const url = new URL(objectUrl(config.endpoint, config.bucket, key));
+  url.searchParams.set("X-Amz-Expires", String(expiresSeconds));
+  const signed = await config.client.sign(
+    new Request(url, { method: "GET" }),
+    { aws: { signQuery: true } },
+  );
+  return signed.url.toString();
 }
 
 export async function writeTranslatedPageToR2(
