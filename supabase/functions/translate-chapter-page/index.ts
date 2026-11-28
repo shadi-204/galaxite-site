@@ -10,7 +10,7 @@ const WORKER_BASE = Deno.env.get("GALAXITE_OCR_WORKER_URL") || "";
 const WORKER_TOKEN = Deno.env.get("GALAXITE_OCR_API_TOKEN") || "";
 const MAX_SOURCE_BYTES = 18 * 1024 * 1024;
 const MAX_OUTPUT_BYTES = 24 * 1024 * 1024;
-const MAX_PAGES_PER_MINUTE = 60;
+const MAX_PAGES_PER_MINUTE = 40;
 const ALLOWED_ORIGINS = new Set([
   "https://galaxite-preview.pages.dev",
   "https://galaxitescans.com",
@@ -18,7 +18,6 @@ const ALLOWED_ORIGINS = new Set([
   "https://shadi-204.github.io",
 ]);
 const PAGE_PATH = "/asura-images/chapters/";
-const requestsByIp = new Map<string, number[]>();
 
 function corsHeaders(origin: string | null): Headers {
   const headers = new Headers({
@@ -42,18 +41,14 @@ function json(status: number, code: string, headers: Headers): Response {
   return new Response(JSON.stringify({ error: code }), { status, headers: responseHeaders });
 }
 
-function allowRequest(ip: string): boolean {
-  const now = Date.now();
-  const recent = (requestsByIp.get(ip) || []).filter((time) => now - time < 60_000);
-  if (recent.length >= MAX_PAGES_PER_MINUTE) return false;
-  recent.push(now);
-  requestsByIp.set(ip, recent);
-  if (requestsByIp.size > 5000) {
-    for (const [key, times] of requestsByIp) {
-      if (!times.length || now - times[times.length - 1] > 120_000) requestsByIp.delete(key);
-    }
-  }
-  return true;
+async function hashClientIp(ip: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(ip),
+  );
+  return Array.from(new Uint8Array(digest))
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
 }
 
 async function readLimited(response: Response, limit: number): Promise<Uint8Array> {
@@ -123,9 +118,6 @@ Deno.serve(async (request: Request) => {
   const rawLength = request.headers.get("content-length");
   if (!rawLength || Number(rawLength) > 2048) return json(413, "request_too_large", headers);
 
-  const ip = request.headers.get("cf-connecting-ip") || "unknown";
-  if (!allowRequest(ip)) return json(429, "rate_limited", headers);
-
   try {
     const body = await request.json().catch(() => null);
     const chapterId = typeof body?.chapterId === "string" ? body.chapterId : "";
@@ -141,6 +133,14 @@ Deno.serve(async (request: Request) => {
     const db = createClient(SUPABASE_URL, SERVICE_KEY, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
+    const ip = request.headers.get("cf-connecting-ip") || "unknown";
+    const ipHash = await hashClientIp(ip);
+    const { data: rateAllowed, error: rateError } = await db.rpc(
+      "consume_site_ocr_rate_limit",
+      { p_ip_hash: ipHash, p_limit: MAX_PAGES_PER_MINUTE },
+    );
+    if (rateError) throw new Error("rate_limit_service_unavailable");
+    if (rateAllowed !== true) return json(429, "rate_limited", headers);
     const { data: chapter, error: chapterError } = await db
       .from("site_chapters")
       .select("id,work_id,is_published")
