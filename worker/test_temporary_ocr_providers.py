@@ -222,7 +222,7 @@ class TemporaryOCRProviderTests(unittest.TestCase):
             self.assertEqual(tuple(session.last_feed["image"].shape), (1, 1024, 768, 1))
             self.assertEqual(len(delegate.regions), 1)
             rendered = delegate.regions[0]
-            self.assertEqual(rendered["translated_text"], "مرحبا\\nبك")
+            self.assertEqual(rendered["translated_text"], "مرحبا\nبك")
             left, top, right, bottom = rendered["lettering_box"]
             self.assertLessEqual(left, 24)
             self.assertLessEqual(top, 24)
