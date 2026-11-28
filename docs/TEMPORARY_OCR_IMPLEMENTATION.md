@@ -1,0 +1,56 @@
+# Galaxite temporary OCR reader implementation
+
+## Product decision
+
+Mode A is selected: process pages on demand and return translated images to the reader without permanently storing original or processed page images. Font selection/custom lettering controls are out of scope for this phase.
+
+## Data and storage boundary
+
+- Existing chapter source URLs/page metadata may remain in the database; this feature must not upload page-image bytes or OCR-rendered image bytes to Supabase Storage.
+- The worker may download one page at a time into a private temporary directory or memory for processing. Temporary files must be removed in a finally block and the worker must clean stale job directories on startup.
+- Processed image responses are ephemeral. Use `Cache-Control: private, no-store` initially; do not put image bytes in localStorage, IndexedDB, a public CDN, or a persistent bucket.
+- Never expose the Supabase service-role key or translation-provider keys to browser JavaScript.
+- Do not log source image bytes, full signed URLs, OCR text containing sensitive content, or provider secrets.
+
+## Request flow
+
+1. Reader requests translated mode for a published chapter.
+2. Browser calls an authenticated server endpoint with chapter ID and requested page range.
+3. Server verifies chapter publication/access and obtains only the registered page URLs.
+4. A private worker fetches and validates each source image, enforcing HTTPS, host allowlists, byte limits, MIME checks, page-count limits, and timeouts.
+5. OCR detects text regions and returns text, language guess, confidence, and polygon coordinates. Low-confidence regions are flagged.
+6. Translation provider translates approved OCR text to Arabic using chapter context/glossary. Provider access is configured server-side through environment secrets and an adapter interface.
+7. Text masks are generated and an inpainting provider removes source lettering. If cleanup is uncertain or fails, preserve the original page and flag it rather than producing a damaged image.
+8. Arabic text is rendered with a temporary default system font and RTL shaping. Custom font selection and detailed typography controls are deferred.
+9. Worker streams the processed page to the reader. It must not upload page bytes to persistent storage.
+10. Temporary input/output files are deleted regardless of success or failure.
+
+## Reader UX
+
+- Keep original mode as the default and add an explicit translated/original toggle.
+- Show per-page processing state and a retry action.
+- Preserve page order and reader navigation.
+- Show a clear fallback when a page fails; never silently omit it.
+- Do not claim a chapter is fully translated until every page has a successful result.
+- Keep original page accessible when the user switches back.
+
+## Initial implementation milestones
+
+1. Add a server-side processing API and a private worker boundary.
+2. Benchmark OCR on the existing 88-page sample using PaddleOCR PP-OCRv5 Korean (Korean + English); Tesseract output must not be used for automatic lettering.
+3. Add provider interfaces for translation, inpainting, and Arabic rendering. No provider key or model weight belongs in Git.
+4. Add temporary page response and reader toggle.
+5. Add tests for numeric page order, coordinate preservation, low-confidence handling, cleanup on exceptions, no persistent image upload, and reader fallback.
+
+## Acceptance criteria
+
+- No original or processed page image bytes are written to Supabase Storage or another persistent image store by the OCR feature.
+- Temporary files are deleted after each page/job and stale temporary files are cleaned after worker restart.
+- OCR regions retain original-page coordinates and confidence.
+- Low-confidence OCR, failed translation, failed inpainting, or text overflow never auto-publishes or silently damages the page.
+- Reader can switch between original and translated views.
+- Existing reader behavior remains unchanged when translated mode is not enabled.
+
+## Current implementation status
+
+This document records the approved Mode A scope. It is not evidence that the processing API, translation provider, inpainting provider, or reader integration has been implemented or deployed.
