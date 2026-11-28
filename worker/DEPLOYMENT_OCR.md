@@ -118,6 +118,7 @@ private bucket before enabling the reader (the bucket itself remains private):
   {
     "AllowedOrigins": [
       "https://galaxite-preview.pages.dev",
+      "https://feature-temporary-ocr-reader.galaxite-preview.pages.dev",
       "https://galaxitescans.com",
       "https://www.galaxitescans.com",
       "https://shadi-204.github.io"
