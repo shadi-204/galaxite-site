@@ -457,7 +457,36 @@
       throw error;
     }
 
-    const blob = await response.blob();
+    let payload;
+    try {
+      payload = await response.json();
+    } catch {
+      throw new Error("translation_response_invalid");
+    }
+    let signedUrl;
+    try {
+      signedUrl = new URL(payload?.imageUrl);
+    } catch {
+      throw new Error("translation_url_invalid");
+    }
+    if (
+      signedUrl.protocol !== "https:" ||
+      !signedUrl.hostname.endsWith(".r2.cloudflarestorage.com") ||
+      signedUrl.username || signedUrl.password || signedUrl.port || signedUrl.hash ||
+      !signedUrl.pathname.includes("/translated/v1/") ||
+      !signedUrl.searchParams.has("X-Amz-Signature")
+    ) throw new Error("translation_url_invalid");
+
+    const imageResponse = await fetch(signedUrl.toString(), {
+      method: "GET",
+      mode: "cors",
+      credentials: "omit",
+      cache: "no-store",
+      referrerPolicy: "no-referrer",
+      signal,
+    });
+    if (!imageResponse.ok) throw new Error("translation_image_unavailable");
+    const blob = await imageResponse.blob();
     if (blob.type.toLowerCase().split(";")[0].trim() !== "image/webp" ||
         blob.size < 1 || blob.size > 24 * 1024 * 1024) {
       throw new Error("translation_response_invalid");
