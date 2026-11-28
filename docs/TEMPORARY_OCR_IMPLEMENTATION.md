@@ -115,10 +115,12 @@ GitHub Actions run `46186248653` passed on commit
 `ab7b9cd8b84c563b8289e13fcc5981edcac93e94`: Python syntax checks passed and
 all worker tests passed at that checkpoint, including HTTP authentication, byte limits,
 no-store responses, unsupported methods/paths, generic error handling, and the
-strict lettering-box gate. The same CI workflow now also runs Deno typechecking
-for the Supabase gateway; run `46186944220` on commit
-`045a2e7f0233bef962771e8462d59b7b9171413b` passed both the 44 Python tests
-and the Edge Function typecheck.
+strict lettering-box gate. The same CI workflow now also applies the rate-limit migration to an
+ephemeral PostgreSQL 17 service, checks the atomic 2-allow/3rd-deny behavior
+and service-role-only grants, and runs Deno typechecking for the Supabase
+gateway. Run `46187469139` on commit
+`029129331aa0f5a4ff4aa7012207d5a67d2bdc7a` passed all 45 Python tests,
+the PostgreSQL migration/privilege checks, and the Edge Function typecheck.
 
 **Bubble-box stage added, real-page QA still pending:** the worker now has a
 BubblePop ONNX adapter (Apache-2.0, about 1.82 MiB) that segments speech-bubble
