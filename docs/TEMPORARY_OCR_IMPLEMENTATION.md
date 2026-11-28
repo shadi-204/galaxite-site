@@ -91,3 +91,33 @@ lettering to the Arabic-only reader.
 - Noto Sans Arabic is the suggested temporary system font; the font package is installed only in the CI test runner and must be installed separately on any private worker.
 - CI exposed two real test failures during integration: the Arabic fixture was too narrow and the mask test used a bad sample coordinate. Both fixtures were corrected. The earlier 29-test baseline passed, then provider hardening added checks for exact LaMa output dimensions, oversized OCR regions, and invalid lettering boxes. GitHub Actions run `46185858355` on commit `bd13ebdb9945aac01e64886bdd4faafab5eefdd3` completed successfully: syntax checks passed and all 33 worker unit tests passed. A follow-up cleanup removed the Pillow deprecation warnings. GitHub Actions run `46185934107` on the latest docs commit completed successfully: syntax checks passed, all 33 worker unit tests passed, and the test log contains no Pillow `getdata()` deprecation warning. This verifies adapter behavior with fake ONNX sessions, not visual quality with real model weights.
 - These are tested provider adapters, not a validated end-to-end image quality result. No real manga pages have been benchmarked with the selected LaMa weights, and OCR polygons alone do not reliably identify the interior of a speech bubble. The providers remain disconnected from the public reader.
+
+
+## Private byte-only processing API (not deployed)
+
+`worker/temporary_ocr_api.py` adds a small standard-library HTTP boundary for a
+separate private worker. It accepts only authenticated image bytes at
+`POST /v1/process-page`; it has no URL-fetch, chapter-ID, redirect, or generic
+proxy endpoint. It enforces a request-size limit, a bounded concurrency limit,
+and `Cache-Control: private, no-store` on success and error responses. It does
+not write input or output image bytes to Supabase Storage or a CDN.
+
+The worker loads only local PaddleOCR detection/recognition model directories,
+a local LaMa ONNX file, and a local Arabic font path supplied through server
+environment variables. It does not download model weights at startup. The API
+token is read only from `GALAXITE_OCR_API_TOKEN` and must be at least 32
+characters; never place it in browser code or Git.
+
+**Important safety stop:** the current OCR adapter returns text polygons, not
+speech-bubble interior boxes. The API therefore requires an explicit
+`lettering_box` for every region and refuses heuristic placement. No bubble
+inner-box detector currently supplies these boxes, so the API boundary can be
+tested but production page requests will fail closed until that detector and
+visual QA are added. This is intentional; do not weaken the check to make a demo
+appear successful.
+
+This endpoint is not exposed to the public reader. A trusted gateway still needs
+to authorize a published chapter, resolve only registered page URLs from the
+database, enforce an HTTPS host allowlist, fetch and validate source bytes, and
+forward those bytes with the private worker token. Do not let a browser submit
+arbitrary URLs or chapter identifiers directly to the worker.
