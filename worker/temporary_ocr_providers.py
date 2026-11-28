@@ -286,7 +286,7 @@ class PillowArabicLetteringProvider:
 
             font, lines, spacing, line_height = selected
             sample = image.crop((left, top, right, bottom)).convert("L")
-            mean_luma = sum(sample.resize((1, 1)).getdata()) / 1
+            mean_luma = sample.resize((1, 1)).getpixel((0, 0))
             fill = (20, 20, 20) if mean_luma >= 128 else (250, 250, 250)
             stroke = (250, 250, 250) if mean_luma >= 128 else (20, 20, 20)
             center_x, center_y = (left + right) // 2, (top + bottom) // 2
