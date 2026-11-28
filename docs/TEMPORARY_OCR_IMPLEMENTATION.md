@@ -112,20 +112,21 @@ does not log request headers or page content.
 
 GitHub Actions run `46186248653` passed on commit
 `ab7b9cd8b84c563b8289e13fcc5981edcac93e94`: Python syntax checks passed and
-all 44 worker tests passed, including HTTP authentication, byte limits,
+all worker tests passed at that checkpoint, including HTTP authentication, byte limits,
 no-store responses, unsupported methods/paths, generic error handling, and the
 strict lettering-box gate. The same CI workflow now also runs Deno typechecking
 for the Supabase gateway; run `46186944220` on commit
 `045a2e7f0233bef962771e8462d59b7b9171413b` passed both the 44 Python tests
 and the Edge Function typecheck.
 
-**Important safety stop:** the current OCR adapter returns text polygons, not
-speech-bubble interior boxes. The API therefore requires an explicit
-`lettering_box` for every region and refuses heuristic placement. No bubble
-inner-box detector currently supplies these boxes, so the API boundary can be
-tested but production page requests will fail closed until that detector and
-visual QA are added. This is intentional; do not weaken the check to make a demo
-appear successful.
+**Bubble-box stage added, real-page QA still pending:** the worker now has a
+BubblePop ONNX adapter (Apache-2.0, about 1.82 MiB) that segments speech-bubble
+interiors, matches OCR regions to a bubble, and derives a rectangle fully inside
+that mask. Multiple OCR lines assigned to one bubble are combined into one
+Arabic text block. A region that does not match a bubble is rejected; there is
+no fallback to the old expanded-OCR-box heuristic. The model weights have not
+been downloaded and the adapter has only synthetic-session tests so far. It
+must be benchmarked visually on real Galaxite pages before the worker is enabled.
 
 This endpoint is not exposed directly to the public reader. The separate
 Supabase gateway described below performs chapter authorization, trusted page
