@@ -41,3 +41,22 @@ recognizer, translator, inpainting model, or font.
 - No model weights or fonts are stored in Supabase Storage or the public website.
 - The selected provider is opt-in and is not connected to the reader yet.
 - All processed pages remain review-required; no automatic publication is enabled.
+
+
+## Speech-bubble segmentation
+
+- Model: [BubblePop](https://github.com/letmutex/bubble-pop), MobileNetV3-Small U-Net
+- Reference ONNX export: [xulihang/speech-balloon-segmentation](https://github.com/xulihang/speech-balloon-segmentation), `models/model_fp16.onnx`
+- Reference model file size: 1,904,999 bytes (about 1.82 MiB)
+- Declared model license: Apache License 2.0 (`LICENSE.bubble-pop`)
+- The reference segmentation implementation is also Apache-2.0.
+- Model input: grayscale NHWC `[1,1024,768,1]`, float16, normalized with mean 0.449 and standard deviation 0.226
+- Model output: `[1,1024,768,3]` logits for mask, boundary, and confidence
+- Known upstream limitations: transparent bubbles and thin/long tails may be missed
+
+Galaxite's adapter uses the mask and confidence channels to match OCR regions to
+bubble interiors, then derives a rectangle fully contained by the detected
+interior. Multiple OCR lines assigned to one bubble are typeset as one Arabic
+block. OCR regions that cannot be matched to a bubble are rejected rather than
+given a guessed box. This model has not yet been run against real Galaxite pages;
+the reference weights are not downloaded or committed.
