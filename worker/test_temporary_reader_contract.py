@@ -79,6 +79,7 @@ class TemporaryReaderContractTests(unittest.TestCase):
         self.assertIn('method: "GET"', catalog)
         self.assertIn("getTranslatedPageReadUrl(objectKey, 300)", gateway)
         self.assertIn('"AllowedMethods": ["GET", "HEAD"]', deployment)
+        self.assertIn("feature-temporary-ocr-reader.galaxite-preview.pages.dev", deployment)
         self.assertIn("short-lived (5-minute) presigned GET URL", deployment)
 
     def test_page_discovery_rejects_missing_or_nonsequential_pages(self):
