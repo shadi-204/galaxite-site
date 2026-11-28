@@ -85,6 +85,48 @@ async function readBounded(response: Response): Promise<Uint8Array> {
   return result;
 }
 
+export async function getTranslatedPageMetadata(key: string): Promise<{
+  contentLength: number;
+  contentType: string;
+  sha256: string;
+} | null> {
+  const config = r2Config();
+  const response = await config.client.fetch(
+    objectUrl(config.endpoint, config.bucket, key),
+    { method: "HEAD", redirect: "manual" },
+  );
+  if (response.status === 404) return null;
+  if (!response.ok || response.redirected) throw new Error("r2_head_failed");
+  const rawLength = response.headers.get("content-length") || "";
+  const contentLength = Number(rawLength);
+  const contentType = (response.headers.get("content-type") || "")
+    .split(";", 1)[0].trim().toLowerCase();
+  const sha256 = (response.headers.get("x-amz-meta-sha256") || "").trim().toLowerCase();
+  if (
+    !Number.isSafeInteger(contentLength) || contentLength < 1 ||
+    contentLength > MAX_TRANSLATED_PAGE_BYTES || contentType !== "image/webp" ||
+    !/^[0-9a-f]{64}$/.test(sha256)
+  ) throw new Error("r2_object_metadata_invalid");
+  return { contentLength, contentType, sha256 };
+}
+
+export async function getTranslatedPageReadUrl(
+  key: string,
+  expiresSeconds = 300,
+): Promise<string> {
+  if (!Number.isSafeInteger(expiresSeconds) || expiresSeconds < 60 || expiresSeconds > 900) {
+    throw new Error("r2_signed_url_expiry_invalid");
+  }
+  const config = r2Config();
+  const url = new URL(objectUrl(config.endpoint, config.bucket, key));
+  url.searchParams.set("X-Amz-Expires", String(expiresSeconds));
+  const signed = await config.client.sign(
+    new Request(url, { method: "GET" }),
+    { aws: { signQuery: true } },
+  );
+  return signed.url.toString();
+}
+
 export function assertR2Configured(): void {
   r2Config();
 }
