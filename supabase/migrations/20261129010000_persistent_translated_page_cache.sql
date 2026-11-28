@@ -23,7 +23,9 @@ create table if not exists public.site_translated_pages (
       and byte_size is not null
       and byte_size between 1 and 25165824
       and sha256 is not null
-      and sha256 ~ '^[0-9a-f]{64} and lease_expires_at is null
+      and length(sha256) = 64
+      and sha256 !~ '[^0-9a-f]'
+      and lease_token is null and lease_expires_at is null
     )
   )
 );
