@@ -5,9 +5,11 @@ from unittest.mock import patch
 
 from PIL import Image
 import io
+import sys
+from types import ModuleType
 
 from temporary_ocr_pipeline import (
-    PageProcessingError, detect_source_language, process_page_ephemerally,
+    ArgosTranslationProvider, PageProcessingError, detect_source_language, process_page_ephemerally,
 )
 
 
@@ -100,6 +102,53 @@ class TemporaryPipelineTests(unittest.TestCase):
         self.assertEqual(detect_source_language("안녕하세요"), "ko")
         self.assertEqual(detect_source_language("Hello there"), "en")
         self.assertIsNone(detect_source_language("!!!"))
+
+    def test_argos_uses_korean_to_english_to_arabic_when_direct_pair_missing(self):
+        argos = ModuleType("argostranslate")
+        argos.__path__ = []
+        translate_module = ModuleType("argostranslate.translate")
+        class FakePair:
+            def __init__(self, suffix):
+                self.suffix = suffix
+            def translate(self, text):
+                return text + self.suffix
+        pairs = {("ko", "en"): FakePair("-EN"), ("en", "ar"): FakePair("-AR")}
+        def get_pair(source, target):
+            if (source, target) not in pairs:
+                raise LookupError("pair not installed")
+            return pairs[(source, target)]
+        translate_module.get_translation_from_codes = get_pair
+        argos.translate = translate_module
+        with patch.dict(sys.modules, {
+            "argostranslate": argos,
+            "argostranslate.translate": translate_module,
+        }):
+            result = ArgosTranslationProvider().translate(
+                "안녕", source_language="ko", target_language="ar"
+            )
+        self.assertEqual(result, "안녕-EN-AR")
+
+    def test_argos_uses_direct_english_to_arabic_pair(self):
+        argos = ModuleType("argostranslate")
+        argos.__path__ = []
+        translate_module = ModuleType("argostranslate.translate")
+        class FakePair:
+            def translate(self, text):
+                return "عربي"
+        def get_pair(source, target):
+            if (source, target) == ("en", "ar"):
+                return FakePair()
+            raise LookupError("pair not installed")
+        translate_module.get_translation_from_codes = get_pair
+        argos.translate = translate_module
+        with patch.dict(sys.modules, {
+            "argostranslate": argos,
+            "argostranslate.translate": translate_module,
+        }):
+            result = ArgosTranslationProvider().translate(
+                "Hello", source_language="en", target_language="ar"
+            )
+        self.assertEqual(result, "عربي")
 
     def test_invalid_image_is_rejected(self):
         with self.assertRaises(PageProcessingError):
