@@ -239,6 +239,21 @@ Deno.serve(async (request: Request) => {
 
   let activeLease: { chapterId: string; pageNumber: number; token: string } | null = null;
   let uploadedObjectKey: string | null = null;
+  const releaseActiveLease = async () => {
+    if (!activeLease) return;
+    const lease = activeLease;
+    activeLease = null;
+    try {
+      await databaseRequest("rpc/fail_site_translated_page", {
+        method: "POST",
+        body: JSON.stringify({
+          p_chapter_id: lease.chapterId,
+          p_page_number: lease.pageNumber,
+          p_lease_token: lease.token,
+        }),
+      });
+    } catch { /* Lease expiry remains the recovery path. */ }
+  };
   try {
     let body: any;
     try {
@@ -329,6 +344,7 @@ Deno.serve(async (request: Request) => {
         try {
           sourceUrl = new URL(page.image_url);
         } catch {
+          await releaseActiveLease();
           return json(400, "page_url_invalid", headers);
         }
         if (
@@ -338,7 +354,10 @@ Deno.serve(async (request: Request) => {
           !sourceUrl.pathname.startsWith(PAGE_PATH) ||
           sourceUrl.username ||
           sourceUrl.password
-        ) return json(403, "page_host_not_allowed", headers);
+        ) {
+          await releaseActiveLease();
+          return json(403, "page_host_not_allowed", headers);
+        }
 
         sourceResponse = await fetch(sourceUrl.toString(), {
           method: "GET",
@@ -374,11 +393,13 @@ Deno.serve(async (request: Request) => {
       }
 
       if (sourceResponse.status !== 200 || sourceResponse.redirected) {
+        await releaseActiveLease();
         return json(502, "source_image_unavailable", headers);
       }
       sourceType = (sourceResponse.headers.get("content-type") || "")
         .split(";", 1)[0].trim().toLowerCase();
       if (!["image/png", "image/jpeg", "image/webp"].includes(sourceType)) {
+        await releaseActiveLease();
         return json(415, "source_media_type_rejected", headers);
       }
       sourceBytes = await readLimited(sourceResponse, MAX_SOURCE_BYTES);
@@ -402,11 +423,15 @@ Deno.serve(async (request: Request) => {
         body: asArrayBuffer(sourceBytes),
       });
       if (workerResponse.status !== 200 || workerResponse.redirected) {
+        await releaseActiveLease();
         return json(workerResponse.status === 429 ? 429 : 422, "page_translation_unavailable", headers);
       }
       const outputType = (workerResponse.headers.get("content-type") || "")
         .split(";", 1)[0].trim().toLowerCase();
-      if (outputType !== "image/webp") return json(502, "worker_response_invalid", headers);
+      if (outputType !== "image/webp") {
+        await releaseActiveLease();
+        return json(502, "worker_response_invalid", headers);
+      }
       outputBytes = await readLimited(workerResponse, MAX_OUTPUT_BYTES);
     } finally {
       clearTimeout(workerTimeout);
@@ -424,11 +449,7 @@ Deno.serve(async (request: Request) => {
     uploadedObjectKey = null;
     return imageResponse(outputBytes, headers);
   } catch (error) {
-    if (activeLease) {
-      try {
-        await databaseRequest("rpc/fail_site_translated_page", { method: "POST", body: JSON.stringify({ p_chapter_id: activeLease.chapterId, p_page_number: activeLease.pageNumber, p_lease_token: activeLease.token }) });
-      } catch { /* Lease expiry remains the recovery path. */ }
-    }
+    await releaseActiveLease();
     if (uploadedObjectKey) {
       try { await deleteTranslatedPageFromR2(uploadedObjectKey); } catch { /* Orphan cleanup can retry later. */ }
     }
