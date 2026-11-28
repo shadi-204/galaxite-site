@@ -87,6 +87,8 @@ class LaMaONNXInpaintingProvider:
         mask_array = np.asarray(mask.convert("L").resize(
             (MODEL_SIZE, MODEL_SIZE), Image.Resampling.NEAREST
         ), dtype=np.float32) / 255.0
+        # LaMa expects the erased pixels to be zeroed in the image tensor.
+        image_array[mask_array > 0.5] = 0.0
         feed = {
             inputs[0].name: np.transpose(image_array, (2, 0, 1))[None, ...],
             inputs[1].name: mask_array[None, None, ...],
@@ -100,8 +102,12 @@ class LaMaONNXInpaintingProvider:
             raise ProviderConfigurationError("LaMa returned an unsupported tensor shape.")
         if not np.isfinite(raw).all():
             raise ProviderConfigurationError("LaMa returned non-finite pixels.")
-        restored = np.clip(raw[0].transpose(1, 2, 0), 0.0, 1.0)
-        restored = (restored * 255.0).round().astype("uint8")
+        restored = raw[0].transpose(1, 2, 0)
+        # The selected Apache-2.0 LaMa ONNX exports return RGB in 0..255.
+        # Also tolerate normalized 0..1 outputs from compatible test exports.
+        if float(restored.max()) <= 1.5:
+            restored = restored * 255.0
+        restored = np.clip(restored, 0.0, 255.0).round().astype("uint8")
         return Image.fromarray(restored, mode="RGB").resize(
             patch.size, Image.Resampling.BICUBIC
         )
