@@ -129,3 +129,35 @@ to authorize a published chapter, resolve only registered page URLs from the
 database, enforce an HTTPS host allowlist, fetch and validate source bytes, and
 forward those bytes with the private worker token. Do not let a browser submit
 arbitrary URLs or chapter identifiers directly to the worker.
+
+
+## Supabase page gateway (not deployed)
+
+`supabase/functions/translate-chapter-page/index.ts` is the trusted gateway
+for the private worker. The browser sends only a chapter UUID and page number.
+The Edge Function checks that both the chapter and its work are published,
+loads the registered page URL from `site_chapter_pages`, and accepts only
+HTTPS images from the exact Asura chapter-image CDN host/path. It rejects
+redirects, unsupported MIME types, and oversized source/output bodies.
+
+The function forwards the fetched image bytes to the private worker with the
+server-only bearer token, then streams the returned WebP bytes to the reader.
+It does not write image bytes to Storage, a database, or a CDN, and both gateway
+and worker responses use no-store cache headers. The browser never receives the
+worker URL or secret.
+
+A database-backed rate limiter stores only a SHA-256 digest of the caller IP
+and allows at most 40 page requests per minute per digest. Apply
+`20261128195000_temporary_ocr_gateway_rate_limits.sql` before deploying the
+function. The function-specific `verify_jwt = false` setting is intentional
+because published chapters are publicly readable; the function performs its
+own public-key, publication, host-allowlist, and rate-limit checks. Do not
+remove those checks.
+
+Required Edge Function secrets/configuration:
+- `GALAXITE_OCR_WORKER_URL`: HTTPS base URL of the private worker
+- `GALAXITE_OCR_API_TOKEN`: same random 32+ character secret configured on the worker
+- `GALAXITE_PUBLIC_KEY`: optional; defaults to the site's public publishable key
+
+The gateway and migration are committed only to the development branch. They
+have not been deployed, and the reader has not been modified to call them.
