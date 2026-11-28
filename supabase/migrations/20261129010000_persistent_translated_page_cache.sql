@@ -25,10 +25,6 @@ create table if not exists public.site_translated_pages (
       and sha256 is not null
       and length(sha256) = 64
       and sha256 !~ '[^0-9a-f]'
-      and lease_token is null and lease_expires_at is null
-    )
-  )
-);
 
 create unique index if not exists site_translated_pages_object_key_uidx
   on public.site_translated_pages (object_key) where object_key is not null;
