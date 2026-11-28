@@ -116,7 +116,10 @@ Deno.serve(async (request: Request) => {
     return json(401, "invalid_project_key", headers);
   }
   const rawLength = request.headers.get("content-length");
-  if (!rawLength || Number(rawLength) > 2048) return json(413, "request_too_large", headers);
+  const requestLength = rawLength === null ? NaN : Number(rawLength);
+  if (!Number.isSafeInteger(requestLength) || requestLength < 1 || requestLength > 2048) {
+    return json(413, "request_too_large", headers);
+  }
 
   try {
     const body = await request.json().catch(() => null);
@@ -176,7 +179,8 @@ Deno.serve(async (request: Request) => {
     if (
       sourceUrl.protocol !== "https:" ||
       sourceUrl.hostname !== "cdn.asurascans.com" ||
-      !sourceUrl.pathname.includes(PAGE_PATH) ||
+      (sourceUrl.port !== "" && sourceUrl.port !== "443") ||
+      !sourceUrl.pathname.startsWith(PAGE_PATH) ||
       sourceUrl.username ||
       sourceUrl.password
     ) return json(403, "page_host_not_allowed", headers);
@@ -192,7 +196,7 @@ Deno.serve(async (request: Request) => {
         signal: sourceController.signal,
         headers: { "Accept": "image/avif,image/webp,image/png,image/jpeg" },
       });
-      if (!sourceResponse.ok || sourceResponse.status >= 300 || sourceResponse.redirected) {
+      if (sourceResponse.status !== 200 || sourceResponse.redirected) {
         return json(502, "source_image_unavailable", headers);
       }
       sourceType = (sourceResponse.headers.get("content-type") || "")
@@ -220,7 +224,7 @@ Deno.serve(async (request: Request) => {
         },
         body: sourceBytes,
       });
-      if (!workerResponse.ok || workerResponse.status >= 300 || workerResponse.redirected) {
+      if (workerResponse.status !== 200 || workerResponse.redirected) {
         return json(workerResponse.status === 429 ? 429 : 422, "page_translation_unavailable", headers);
       }
       const outputType = (workerResponse.headers.get("content-type") || "")
