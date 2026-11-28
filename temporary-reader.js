@@ -133,7 +133,7 @@
       for (let attempt = 0; attempt < maxAttempts && !disposed; attempt += 1) {
         const controller = new AbortController();
         controllers.add(controller);
-        const timer = setTimeout(() => controller.abort(), 124000);
+        const timer = setTimeout(() => controller.abort(), 140000);
         timers.add(timer);
         let objectUrl = "";
         try {
