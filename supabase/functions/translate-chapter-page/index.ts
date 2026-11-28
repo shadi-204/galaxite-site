@@ -234,10 +234,13 @@ Deno.serve(async (request: Request) => {
     if (rateAllowed !== true) return json(429, "rate_limited", headers);
 
     const chapterRows = await databaseRequest(
-      `site_chapters?select=id,work_id,is_published&id=eq.${encodeURIComponent(chapterId)}&limit=1`,
+`site_chapters?select=id,work_id,is_published,is_premium&id=eq.${encodeURIComponent(chapterId)}&limit=1`,
     );
     const chapter = Array.isArray(chapterRows) ? chapterRows[0] : null;
     if (!chapter?.is_published) return json(404, "published_chapter_not_found", headers);
+    // Until subscription identity is wired into this gateway, never translate
+    // premium chapters through the public published-content path.
+    if (chapter.is_premium === true) return json(403, "chapter_access_required", headers);
 
     const workRows = await databaseRequest(
       `site_works?select=id,is_published&id=eq.${encodeURIComponent(chapter.work_id)}&limit=1`,
