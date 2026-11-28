@@ -1,0 +1,114 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, features
+
+from temporary_ocr_providers import (
+    LaMaONNXInpaintingProvider,
+    PillowArabicLetteringProvider,
+    ProviderConfigurationError,
+)
+
+
+def sample_region():
+    return {
+        "polygon": [[18, 18], [46, 18], [46, 30], [18, 30]],
+        "translated_text": "مرحبا بالعالم",
+        "lettering_box": [8, 8, 56, 42],
+    }
+
+
+class FakeInput:
+    def __init__(self, name):
+        self.name = name
+
+
+class FakeLaMaSession:
+    def __init__(self):
+        self.last_feed = None
+
+    def get_inputs(self):
+        return [FakeInput("image"), FakeInput("mask")]
+
+    def run(self, output_names, feed):
+        self.last_feed = feed
+        return [np.zeros((1, 3, 512, 512), dtype=np.float32)]
+
+
+class TemporaryOCRProviderTests(unittest.TestCase):
+    def test_lama_composites_only_masked_pixels(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            source = root / "source.webp"
+            output = root / "clean.webp"
+            Image.new("RGB", (64, 64), "white").save(source, "WEBP")
+            session = FakeLaMaSession()
+            provider = LaMaONNXInpaintingProvider(
+                session, margin=32, dilation=1
+            )
+            provider.remove_text(source, [sample_region()], output)
+
+            with Image.open(output) as result:
+                result = result.convert("RGB")
+                self.assertEqual(result.getpixel((2, 2)), (255, 255, 255))
+                self.assertLess(result.getpixel((30, 24))[0], 20)
+            self.assertEqual(
+                tuple(session.last_feed["image"].shape), (1, 3, 512, 512)
+            )
+            self.assertEqual(
+                tuple(session.last_feed["mask"].shape), (1, 1, 512, 512)
+            )
+
+    def test_lama_rejects_out_of_bounds_polygon(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            source = root / "source.webp"
+            output = root / "clean.webp"
+            Image.new("RGB", (64, 64), "white").save(source, "WEBP")
+            bad = {"polygon": [[-1, 1], [20, 1], [20, 10]]}
+            with self.assertRaises(ValueError):
+                LaMaONNXInpaintingProvider(
+                    FakeLaMaSession()
+                ).remove_text(source, [bad], output)
+
+    def test_lama_rejects_wrong_model_inputs(self):
+        class WrongSession:
+            def get_inputs(self):
+                return [FakeInput("image")]
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            source = root / "source.webp"
+            output = root / "clean.webp"
+            Image.new("RGB", (64, 64), "white").save(source, "WEBP")
+            with self.assertRaises(ProviderConfigurationError):
+                LaMaONNXInpaintingProvider(WrongSession()).remove_text(
+                    source, [sample_region()], output
+                )
+
+    @unittest.skipUnless(
+        features.check("raqm") and list(Path("/usr/share/fonts").rglob("*Arabic*.ttf")),
+        "RAQM or an Arabic test font is unavailable",
+    )
+    def test_arabic_lettering_renders_with_raqm(self):
+        font = next(Path("/usr/share/fonts").rglob("*Arabic*.ttf"))
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            source = root / "clean.webp"
+            output = root / "lettered.webp"
+            Image.new("RGB", (64, 64), "white").save(source, "WEBP")
+            provider = PillowArabicLetteringProvider(
+                font, min_font_size=10, max_font_size=18
+            )
+            provider.render(source, [sample_region()], output)
+            with Image.open(output) as rendered:
+                self.assertEqual(rendered.size, (64, 64))
+                self.assertNotEqual(
+                    list(rendered.convert("RGB").getdata()),
+                    list(Image.new("RGB", (64, 64), "white").getdata()),
+                )
+
+
+if __name__ == "__main__":
+    unittest.main()
