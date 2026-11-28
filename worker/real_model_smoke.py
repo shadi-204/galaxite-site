@@ -13,7 +13,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, features
 
 from worker.paddle_ocr_batch import build_ocr_engine
 from worker.temporary_ocr_pipeline import (
@@ -97,7 +97,7 @@ def main() -> int:
     font_path = Path("/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf")
     if not font_path.is_file():
         raise RuntimeError("Noto Sans Arabic test font was not installed.")
-    if not ImageFont.Layout.RAQM:
+    if not features.check("raqm"):
         raise RuntimeError("Pillow RAQM layout engine is unavailable.")
 
     # Load real model weights and initialize their runtime adapters.
