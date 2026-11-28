@@ -124,11 +124,11 @@ tested but production page requests will fail closed until that detector and
 visual QA are added. This is intentional; do not weaken the check to make a demo
 appear successful.
 
-This endpoint is not exposed to the public reader. A trusted gateway still needs
-to authorize a published chapter, resolve only registered page URLs from the
-database, enforce an HTTPS host allowlist, fetch and validate source bytes, and
-forward those bytes with the private worker token. Do not let a browser submit
-arbitrary URLs or chapter identifiers directly to the worker.
+This endpoint is not exposed directly to the public reader. The separate
+Supabase gateway described below performs chapter authorization, trusted page
+URL resolution, host allowlisting, bounded image fetching, and private-token
+forwarding. Do not let a browser submit arbitrary URLs or chapter identifiers
+directly to the worker.
 
 
 ## Supabase page gateway (not deployed)
