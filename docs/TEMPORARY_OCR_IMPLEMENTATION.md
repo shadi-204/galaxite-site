@@ -56,7 +56,7 @@ Mode A is selected: process pages on demand and return translated images to the 
 - The approved scope and Arabic-only reader behavior are documented.
 - A first worker-side foundation now exists in `worker/temporary_ocr_pipeline.py`: it validates one image payload, preserves OCR polygons/confidence, requires translation, inpainting, and lettering providers, rejects low-confidence/empty stages, and removes intermediate files through a temporary-directory context.
 - Lightweight unit tests and a dedicated GitHub Actions test workflow were added. Their result must be checked in Actions before calling the tests verified.
-- The PaddleOCR adapter and optional Argos adapter are present, but the production inpainting and Arabic lettering providers are not implemented or configured.
+- The PaddleOCR adapter and optional Argos adapter are present. Optional local LaMa ONNX inpainting and Pillow/RAQM Arabic lettering providers now exist in `worker/temporary_ocr_providers.py`; they require a separately installed model/font and are not configured on a live worker.
 - There is no authenticated chapter-processing API, no trusted page-URL resolver for this pipeline, and no reader integration yet. The existing reader still displays its current source-page flow.
 - No 88-page sample archive or page images are present in the repository tree, so an actual OCR benchmark cannot be run from repository contents.
 - This is not deployed and must not be described as a working automatic translator. Continue only on `feature/temporary-ocr-reader`; do not merge or publish without explicit approval.
@@ -81,3 +81,13 @@ region counts. It checks intermediate/output file sizes before loading the bytes
 into memory. Pages without confirmed OCR regions remain an error rather than
 being passed through unchanged, because that could expose untranslated source
 lettering to the Arabic-only reader.
+
+
+## Optional provider implementation update
+
+- `LaMaONNXInpaintingProvider` now accepts a preloaded ONNX Runtime session, builds per-region square crops, dilates OCR polygons, zeros the masked input pixels, and composites only the mask back onto the source page. It expects the documented 512×512 image/mask tensors and handles the selected model's 0–255 output.
+- `PillowArabicLetteringProvider` requires Pillow RAQM and an explicit Arabic font path. It wraps and fits Arabic text using RTL shaping and fails closed when a word or full translation cannot fit.
+- The chosen candidate model is the Apache-2.0 `sapienkit/LaMa-ONNX` export. Its model card documents a 208 MB `lama_fp32.onnx` file, the tensor contract, SHA-256, and Places2 CC-BY 4.0 attribution. Model weights are not downloaded by CI or committed to Git.
+- Noto Sans Arabic is the suggested temporary system font; the font package is installed only in the CI test runner and must be installed separately on any private worker.
+- CI exposed two real test failures during integration: the Arabic fixture was too narrow and the mask test used a bad sample coordinate. Both fixtures were corrected. The workflow run for commit `2a15637f55612a588f690672e07f8d03cb99d3e8` completed successfully with all worker unit tests passing. The subsequent model-notices-only commit is being checked separately.
+- These are tested provider adapters, not a validated end-to-end image quality result. No real manga pages have been benchmarked with the selected LaMa weights, and OCR polygons alone do not reliably identify the interior of a speech bubble. The providers remain disconnected from the public reader.
