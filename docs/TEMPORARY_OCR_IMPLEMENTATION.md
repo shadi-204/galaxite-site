@@ -189,3 +189,12 @@ Required Edge Function secrets/configuration:
 
 The gateway and migration are committed only to the development branch. They
 have not been deployed, and the reader has not been modified to call them.
+
+
+## Real model smoke-test checkpoint (2026-11-29)
+
+GitHub Actions run [46196302148](https://github.com/shadi-204/galaxite-site/actions/runs/46196302148) completed successfully on development commit `3712563e69ea37eb345c9b7db21e63e89e4dd0e2`. The run downloaded LaMa and BubblePop into the ephemeral GitHub runner, verified the LaMa SHA-256, installed the Argos Korean→English and English→Arabic packages, initialized PaddleOCR, and completed CPU inference with both ONNX models. Argos passed direct English→Arabic and two-hop Korean→English→Arabic checks. PaddleOCR detected 3 text regions on a generated synthetic English test image. The model files were removed at the end of the job; no manga page, model weight, or processed image was committed or uploaded as an artifact.
+
+This is a real-weight/runtime smoke test, not an end-to-end manga translation or visual-quality benchmark. In particular, it does not yet prove that BubblePop finds every bubble in Galaxite artwork, that LaMa restores real page backgrounds cleanly, or that Arabic text fits each bubble. The 45-test worker/gateway suite also passed in run `46196302126`.
+
+A follow-up explicitly marked development-branch CI run `46196701399` is currently executing the same model smoke test alongside the unit/security suite. Its result must be checked before treating the latest commit as verified.
