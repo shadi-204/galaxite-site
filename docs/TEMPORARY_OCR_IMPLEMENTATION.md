@@ -223,3 +223,24 @@ This is front-end code integration only. The private worker, Supabase function, 
 The reader's page-discovery request now uses `metadataOnly: true` with the existing chapter-image refresh function. In this mode, that function returns only ordered page numbers, not original CDN URLs or signed Storage URLs. Existing non-reader uses retain their prior URL response when they do not request metadata-only mode.
 
 The translation gateway can fetch either an allowlisted Asura CDN image URL or an existing private object in the `galaxite-chapters` Storage bucket using its server-side project key. It validates the object path and reads the image only for in-memory processing; it does not write the original or translated page bytes to Storage.
+
+
+## Updated storage decision — 2026-11-29
+
+The earlier temporary-only Mode A decision is superseded for the next implementation
+phase. The approved product direction is now persistent **on-demand translated-page
+storage**: translate only pages requested by readers, store only successful Arabic
+WebP outputs in a private Cloudflare R2 bucket, and reuse those outputs for later
+readers. Do not bulk-process the 40,000+ chapter catalogue.
+
+Supabase Postgres stores cache metadata and processing leases only; it does not
+store translated image bytes. Original chapter images remain in their existing
+source/storage location. The reader must continue to fail closed and must never
+show an untranslated original page as a successful fallback.
+
+The cache metadata migration and architecture are documented in
+`supabase/migrations/20261129010000_persistent_translated_page_cache.sql` and
+`docs/PERSISTENT_TRANSLATION_STORAGE_DESIGN.md`. This is repository preparation:
+the migration is not applied to the live database, no R2 bucket/credentials have
+been created, and the current gateway still returns temporary output until the
+R2 adapter, cache-hit/miss flow, tests, and deployment approval are complete.
