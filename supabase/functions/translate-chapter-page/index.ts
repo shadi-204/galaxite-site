@@ -128,7 +128,7 @@ async function databaseRequest(path: string, init: RequestInit = {}): Promise<an
     headers.set("Authorization", `Bearer ${SERVICE_KEY}`);
   }
   headers.set("Content-Type", "application/json");
-  const response = await fetch(`${SUPABASE_URL.replace(/\\/+$/, "")}/rest/v1/${path}`, {
+  const response = await fetch(`${SUPABASE_URL.replace(/\/+$/, "")}/rest/v1/${path}`, {
     ...init,
     headers,
   });
