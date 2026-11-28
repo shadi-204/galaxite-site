@@ -148,7 +148,7 @@ jobs:
             IF NOT claim_row.claimed OR claim_row.status <> 'processing' THEN
               RAISE EXCEPTION 'invalidated cache could not be regenerated';
             END IF;
-          END $;
+          END $$;
           RESET ROLE;
           SQL
           PRIVILEGE_RESULTS=$(psql -qAt -F '|' -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.site_translated_pages'::regclass), NOT has_table_privilege('anon', 'public.site_translated_pages', 'SELECT'), NOT has_function_privilege('anon', 'public.claim_site_translated_page(uuid,integer,text,integer)', 'EXECUTE'), NOT has_function_privilege('anon', 'public.invalidate_site_translated_page(uuid,integer,text)', 'EXECUTE'), has_table_privilege('service_role', 'public.site_translated_pages', 'INSERT');")
