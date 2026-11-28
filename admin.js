@@ -148,14 +148,15 @@ const ICON = {
   dash: '<path d="M3 3h8v8H3zM13 3h8v5h-8zM13 10h8v11h-8zM3 13h8v8H3z"/>',
   works: '<path d="M4 4h4v16H4zM10 4h4v16h-4zM16 5l4 1-3 14-4-1z"/>',
   sources: '<circle cx="6" cy="6" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="12" cy="18" r="2"/><path d="M8 7l3 9M16 7l-3 9M8 6h8"/>',
+  matching: '<path d="M8 7h8M8 17h8M5 7h.01M19 7h.01M5 17h.01M19 17h.01"/><path d="M8 7a4 4 0 0 0 0 10M16 7a4 4 0 0 1 0 10"/>',
   chapters: '<path d="M6 3h12v18l-6-4-6 4z"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>'
 };
 const ic = (n) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[n]}</svg>`;
-const NAV = [["dash", "الرئيسية"], ["works", "الأعمال"], ["chapters", "الفصول"], ["sources", "المصادر والأتمتة"], ["users", "المستخدمين"], ["sales", "المدفوعات"], ["community", "البلاغات"], ["promo", "الواجهة والمثبت"], ["settings", "الإعدادات"]];
+const NAV = [["dash", "الرئيسية"], ["works", "الأعمال"], ["chapters", "الفصول"], ["sources", "المصادر والأتمتة"], ["matching", "مراجعة تطابق الأعمال"], ["users", "المستخدمين"], ["sales", "المدفوعات"], ["community", "البلاغات"], ["promo", "الواجهة والمثبت"], ["settings", "الإعدادات"]];
 function render() {
   if (!sessionStorage.getItem(KEY_SESSION)) return gate();
-  const titles = { dash: "نظرة عامة", works: "إدارة الأعمال", chapters: "إدارة الفصول", sources: "المصادر والأتمتة", users: "المستخدمين", sales: "المدفوعات", community: "البلاغات", promo: "الواجهة والمثبت", settings: "الإعدادات" };
+  const titles = { dash: "نظرة عامة", works: "إدارة الأعمال", chapters: "إدارة الفصول", sources: "المصادر والأتمتة", matching: "مراجعة تطابق الأعمال", users: "المستخدمين", sales: "المدفوعات", community: "البلاغات", promo: "الواجهة والمثبت", settings: "الإعدادات" };
   root.innerHTML = `<div class="app"><nav class="side" aria-label="القائمة">
     <div class="logo brand" style="padding:6px 14px 16px">◢ Galaxite</div>
     ${NAV.map(([k, l]) => `<a href="#${k}" class="${view === k ? "on" : ""}">${ic(k)}<span>${l}</span></a>`).join("")}
@@ -164,9 +165,9 @@ function render() {
     <button class="nav" id="out">${ic("settings")}<span>خروج</span></button>
   </nav><main class="main"><div class="top"><h1>${titles[view]}</h1><span class="pill">Owner · Supabase</span></div><div id="v"></div></main></div>`;
   $("#out").onclick = async () => { sessionStorage.removeItem(KEY_SESSION); try { if (sdk) await sdk.signOut(); } catch {} gate(); };
-  ({ dash, works: worksView, chapters: chaptersView, sources: sourcesView, users: usersView, sales: salesView, community: communityView, promo: promoView, settings })[view]();
+  ({ dash, works: worksView, chapters: chaptersView, sources: sourcesView, matching: matchingView, users: usersView, sales: salesView, community: communityView, promo: promoView, settings })[view]();
 }
-window.addEventListener("hashchange", () => { const h = location.hash.slice(1); if (["dash", "works", "chapters", "sources", "users", "sales", "community", "promo", "settings"].includes(h)) { view = h; render(); } });
+window.addEventListener("hashchange", () => { const h = location.hash.slice(1); if (["dash", "works", "chapters", "sources", "matching", "users", "sales", "community", "promo", "settings"].includes(h)) { view = h; render(); } });
 
 
 /* ---- أقسام الإدارة الموسعة (v3): الأرقام التجريبية موضحة، والبيانات الحقيقية تحتاج قاعدة بيانات ---- */
@@ -268,6 +269,118 @@ async function sourcesView() {
     $("#retrySources").onclick = sourcesView;
   }
 }
+
+/* ---- مراجعة مطابقة الأعمال بين المصادر ---- */
+async function matchingView() {
+  const host = $("#v");
+  host.innerHTML = '<div class="panel"><h2>مراجعة تطابق الأعمال</h2><p class="empty">جارٍ تحميل الحالات المقترحة...</p></div>';
+  try {
+    const db = window.GALAXITE_SUPABASE_CLIENT;
+    if (!db) throw new Error("اتصال Supabase غير متاح.");
+    const { data: pending, error } = await db.from("site_work_source_links")
+      .select("id,source_id,external_work_id,work_id,proposed_work_id,source_url,source_title,source_metadata,link_status,match_confidence,match_evidence,last_seen_at")
+      .eq("link_status", "pending_review")
+      .not("proposed_work_id", "is", null)
+      .order("last_seen_at", { ascending: false }).limit(200);
+    if (error) throw error;
+    const rows = pending || [];
+    const sourceIds = [...new Set(rows.map((x) => x.source_id).filter(Boolean))];
+    const workIds = [...new Set(rows.map((x) => x.proposed_work_id).filter(Boolean))];
+    const [{ data: sources, error: sourceError }, { data: worksData, error: worksError }, { data: linkedSources, error: linkedError }] = await Promise.all([
+      sourceIds.length ? db.from("site_content_sources").select("id,display_name,source_key").in("id", sourceIds) : Promise.resolve({ data: [], error: null }),
+      workIds.length ? db.from("site_works").select("id,title,cover_url,genres,description").in("id", workIds) : Promise.resolve({ data: [], error: null }),
+      workIds.length ? db.from("site_work_source_links").select("work_id,source_url,source_title,source_id").in("work_id", workIds).eq("link_status", "confirmed") : Promise.resolve({ data: [], error: null })
+    ]);
+    if (sourceError) throw sourceError;
+    if (worksError) throw worksError;
+    if (linkedError) throw linkedError;
+    const sourceMap = new Map((sources || []).map((x) => [x.id, x]));
+    const workMap = new Map((worksData || []).map((x) => [x.id, x]));
+    const linkMap = new Map();
+    for (const link of linkedSources || []) {
+      if (!linkMap.has(link.work_id)) linkMap.set(link.work_id, []);
+      linkMap.get(link.work_id).push(link);
+    }
+    const safeLink = (url, label) => {
+      try {
+        const parsed = new URL(url);
+        if (parsed.protocol !== "https:") return "";
+        return '<a class="btn sm" href="' + esc(parsed.href) + '" target="_blank" rel="noopener noreferrer">' + esc(label) + ' ↗</a>';
+      } catch { return ""; }
+    };
+    host.innerHTML = `
+      <div class="panel">
+        <h2>الحالات التي تحتاج قرارك</h2>
+        <p style="color:var(--mut);line-height:1.9;margin:0">افتح رابط كل مصدر وقارن الغلاف والعنوان والتصنيفات والوصف. زر «متطابق» يربط مصدر العمل بسجل Galaxite الحالي ويضيف اسم المصدر كاسم بديل. زر «مختلفان» يرفض الربط ويحفظ القرار حتى لا نكرر اقتراح الدمج نفسه.</p>
+        <div class="stats" style="margin-top:14px">${kpi(rows.length.toLocaleString("ar-EG"), "حالات تنتظر المراجعة")}</div>
+      </div>
+      ${rows.map((item) => {
+        const source = sourceMap.get(item.source_id) || {};
+        const work = workMap.get(item.proposed_work_id) || {};
+        const links = linkMap.get(item.proposed_work_id) || [];
+        const confidence = item.match_confidence == null ? "غير محددة" : Math.round(Number(item.match_confidence) * 100) + "%";
+        const evidence = item.match_evidence && typeof item.match_evidence === "object" ? Object.keys(item.match_evidence).join("، ") : "";
+        const sourceMeta = item.source_metadata && typeof item.source_metadata === "object" ? item.source_metadata : {};
+        const sourceCover = sourceMeta.cover_url || sourceMeta.cover || "";
+        const sourceGenres = Array.isArray(sourceMeta.genres) ? sourceMeta.genres : [];
+        return `<div class="panel match-card" data-match-card="${esc(item.id)}">
+          <div class="row2">
+            <section>
+              <div class="pill">${esc(source.display_name || source.source_key || "المصدر الخارجي")}</div>
+              <h2 style="margin-top:10px">${esc(item.source_title)}</h2>
+              ${sourceCover && /^https:\/\//i.test(sourceCover) ? `<img src="${esc(sourceCover)}" alt="غلاف المصدر" style="width:120px;height:170px;object-fit:cover;border-radius:12px" loading="lazy" referrerpolicy="no-referrer">` : '<div class="empty">لا توجد صورة غلاف محفوظة</div>'}
+              <p style="color:var(--mut)">التصنيفات: ${esc(sourceGenres.join("، ") || "غير متوفرة")}</p>
+              ${safeLink(item.source_url, "فتح العمل في " + (source.display_name || "المصدر"))}
+            </section>
+            <section>
+              <div class="pill">عمل موجود في Galaxite</div>
+              <h2 style="margin-top:10px">${esc(work.title || "العمل المقترح غير موجود")}</h2>
+              ${work.cover_url && /^https:\/\//i.test(work.cover_url) ? `<img src="${esc(work.cover_url)}" alt="غلاف Galaxite" style="width:120px;height:170px;object-fit:cover;border-radius:12px" loading="lazy" referrerpolicy="no-referrer">` : '<div class="empty">لا توجد صورة غلاف محفوظة</div>'}
+              <p style="color:var(--mut)">التصنيفات: ${esc((work.genres || []).join("، ") || "غير متوفرة")}</p>
+              ${links.map((link) => safeLink(link.source_url, "فتح نسخة " + link.source_title)).join(" ")}
+            </section>
+          </div>
+          <div style="border-top:1px solid var(--line);margin-top:14px;padding-top:12px">
+            <span class="pill">درجة الاقتراح: ${esc(confidence)}</span>
+            ${evidence ? `<span class="pill">أدلة: ${esc(evidence)}</span>` : ""}
+            <div class="acts">
+              <button class="btn pri" data-match-yes="${esc(item.id)}">متطابقان — اربط العملين</button>
+              <button class="btn dan" data-match-no="${esc(item.id)}">مختلفان — لا تدمج</button>
+            </div>
+          </div>
+        </div>`;
+      }).join("") || '<div class="panel empty">لا توجد اقتراحات تنتظر المراجعة حاليًا.</div>'}`;
+    host.onclick = async (event) => {
+      const yes = event.target.closest("[data-match-yes]");
+      const no = event.target.closest("[data-match-no]");
+      if (!yes && !no) return;
+      const button = yes || no;
+      const id = button.dataset.matchYes || button.dataset.matchNo;
+      const decision = yes ? "confirm" : "reject";
+      const message = yes
+        ? "سيتم ربط سجل المصدر بالعمل الموجود وإضافة اسم المصدر كاسم بديل. هل أنت متأكد؟"
+        : "سيتم رفض المطابقة والإبقاء على العملين منفصلين. هل أنت متأكد؟";
+      if (!window.confirm(message)) return;
+      button.disabled = true;
+      try {
+        const { error: reviewError } = await db.rpc("review_site_work_match", {
+          p_source_link_id: id,
+          p_decision: decision
+        });
+        if (reviewError) throw reviewError;
+        toast(yes ? "تم تأكيد التطابق وربط المصدر" : "تم رفض المطابقة وحفظ القرار");
+        matchingView();
+      } catch (error) {
+        button.disabled = false;
+        toast(error?.message || "تعذر حفظ قرار المراجعة");
+      }
+    };
+  } catch (error) {
+    host.innerHTML = `<div class="panel"><h2>تعذر تحميل مراجعة التطابق</h2><p class="empty">${esc(error?.message || "تحقق من صلاحيات قاعدة البيانات.")}</p><button class="btn" id="retryMatching">إعادة المحاولة</button></div>`;
+    $("#retryMatching").onclick = matchingView;
+  }
+}
+
 async function usersView() {
   const host = $("#v");
   host.innerHTML = '<div class="panel"><h2>المستخدمون والصلاحيات</h2><p class="empty">جارٍ تحميل الحسابات...</p></div>';
@@ -701,7 +814,7 @@ function settings() {
     } finally { $("#cpw").disabled = false; }
   };
 }
-const h0 = location.hash.slice(1); if (["dash", "works", "chapters", "users", "sales", "community", "promo", "settings"].includes(h0)) view = h0;
+const h0 = location.hash.slice(1); if (["dash", "works", "chapters", "sources", "matching", "users", "sales", "community", "promo", "settings"].includes(h0)) view = h0;
 (async () => {
   const rp = realProvider();
   if (rp && sessionStorage.getItem(KEY_SESSION)) {
