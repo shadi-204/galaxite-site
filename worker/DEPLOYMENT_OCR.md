@@ -89,6 +89,25 @@ Supabase Edge Function secrets:
 The Supabase project URL and secret/service-role key are provided by Supabase
 Edge Function runtime. Never add any of these secrets to frontend config or Git.
 
+
+## Required Cloudflare R2 secrets (Edge Function only)
+
+The translation gateway now has a private S3-compatible R2 adapter. Before the
+persistent cache can run, create/configure an R2 bucket manually after explicit
+owner approval, keep it private, and create credentials scoped only to that bucket.
+Set these secrets on the Supabase Edge Function runtime:
+
+- `GALAXITE_R2_ACCOUNT_ID`: Cloudflare account ID.
+- `GALAXITE_R2_BUCKET`: exact private bucket name.
+- `GALAXITE_R2_ACCESS_KEY_ID`: bucket-scoped R2 access key ID.
+- `GALAXITE_R2_SECRET_ACCESS_KEY`: matching secret access key.
+
+These values are not needed on the OCR worker and must never be committed,
+placed in frontend variables, or sent to the browser. The gateway checks that
+R2 is configured before claiming a translation job, so it will not spend OCR
+resources when the cache destination is unavailable. The bucket must not be
+public; image reads and writes are performed only by the server-side gateway.
+
 ## Validation before enabling the reader
 
 1. Confirm `GET /healthz` returns healthy only after all models and Argos pairs load.
