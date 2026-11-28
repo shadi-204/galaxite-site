@@ -144,9 +144,11 @@
           );
           if (disposed) return;
           objectUrl = URL.createObjectURL(blob);
+          blobUrls.add(objectUrl);
           const image = document.createElement("img");
           image.alt = "صفحة " + pageNumber;
           image.decoding = "async";
+          image.loading = pageNumber <= 2 ? "eager" : "lazy";
           await new Promise((resolve, reject) => {
             image.onload = resolve;
             image.onerror = () => reject(new Error("translated_image_decode_failed"));
@@ -155,15 +157,18 @@
 
           if (disposed || !element.isConnected) {
             URL.revokeObjectURL(objectUrl);
+            blobUrls.delete(objectUrl);
             return;
           }
-          blobUrls.add(objectUrl);
           element.replaceChildren(image);
           pageStates.set(pageNumber, "loaded");
           succeeded = true;
           break;
         } catch {
-          if (objectUrl) URL.revokeObjectURL(objectUrl);
+          if (objectUrl) {
+            URL.revokeObjectURL(objectUrl);
+            blobUrls.delete(objectUrl);
+          }
           if (disposed) return;
           if (attempt + 1 < maxAttempts) {
             await new Promise((resolve) => setTimeout(resolve, 900));
