@@ -111,6 +111,19 @@ characters; never place it in browser code or Git. The worker is deliberately
 single-page-at-a-time on CPU, applies a 30-second request-body read timeout, and
 does not log request headers or page content.
 
+The private worker requires these environment values (paths must already
+exist on the worker; startup never downloads models):
+- `GALAXITE_OCR_API_TOKEN`: random secret of at least 32 characters
+- `GALAXITE_LAMA_MODEL`: local LaMa ONNX file
+- `GALAXITE_BUBBLE_MODEL`: local BubblePop ONNX file
+- `GALAXITE_OCR_DET_MODEL_DIR` and `GALAXITE_OCR_REC_MODEL_DIR`: local PaddleOCR model directories
+- `GALAXITE_ARABIC_FONT`: local Noto Sans Arabic font file
+- `GALAXITE_OCR_MAX_CONCURRENT=1`: CPU worker concurrency (the service rejects higher values)
+
+Argos Korean→English and English→Arabic packages must also be installed on the
+worker. The GitHub test workflow uses fake ONNX sessions and does not download
+any of these models or language packages.
+
 GitHub Actions run `46186248653` passed on commit
 `ab7b9cd8b84c563b8289e13fcc5981edcac93e94`: Python syntax checks passed and
 all worker tests passed at that checkpoint, including HTTP authentication, byte limits,
