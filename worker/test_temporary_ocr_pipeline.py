@@ -150,6 +150,26 @@ class TemporaryPipelineTests(unittest.TestCase):
             )
         self.assertEqual(result, "عربي")
 
+    def test_out_of_bounds_ocr_polygon_fails_closed(self):
+        class BadGeometryOCR:
+            def extract(self, image_path):
+                return [{"text": "Hello", "confidence": 0.99,
+                         "polygon": [[-1, 1], [20, 1], [20, 10]]}]
+        providers = self.providers()
+        providers["ocr"] = BadGeometryOCR()
+        with self.assertRaises(PageProcessingError):
+            process_page_ephemerally(image_bytes(), **providers)
+
+    def test_non_finite_ocr_confidence_fails_closed(self):
+        class BadConfidenceOCR:
+            def extract(self, image_path):
+                return [{"text": "Hello", "confidence": float("nan"),
+                         "polygon": [[1, 1], [20, 1], [20, 10]]}]
+        providers = self.providers()
+        providers["ocr"] = BadConfidenceOCR()
+        with self.assertRaises(PageProcessingError):
+            process_page_ephemerally(image_bytes(), **providers)
+
     def test_invalid_image_is_rejected(self):
         with self.assertRaises(PageProcessingError):
             process_page_ephemerally(b"not an image", **self.providers())
