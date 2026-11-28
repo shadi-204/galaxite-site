@@ -119,7 +119,7 @@ fc-match -f '%{file}\n' 'Noto Sans Arabic' | head -n 1
 
 Pass the verified model path to `create_lama_session(...)`, then pass the session to `LaMaONNXInpaintingProvider`. Pass the resolved Arabic font file to `PillowArabicLetteringProvider`. Do not commit the model or font files. The model card identifies the LaMa/ONNX model as Apache-2.0 and requests Places2 attribution; preserve the license/attribution notice when distributing the model.
 
-**Important limitation:** OCR polygons identify text bounds, not necessarily the full speech-bubble interior. The current lettering provider accepts an explicit `lettering_box`; otherwise it uses an expanded OCR box as a pilot heuristic. A bubble/inner-box detector and visual QA on real Galaxite pages are still required. Never publish these results automatically.
+**Bubble layout:** the temporary OCR API now expects a local BubblePop ONNX model (`GALAXITE_BUBBLE_MODEL`) to match OCR polygons to speech-bubble interiors and derive safe lettering boxes. Regions that do not match a bubble fail closed; the old expanded-OCR-box heuristic is not used by the production API. BubblePop weights are not downloaded or committed. The model still needs visual QA on real Galaxite pages, especially transparent bubbles, long tails, and sound effects. Never publish these results automatically.
 
 
 ## Safety and failure handling
