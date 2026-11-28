@@ -22,7 +22,7 @@ def detect_source_language(text: str) -> str | None:
     """Identify Korean or English script locally, without external services."""
     import re
 
-    if re.search(r"[\\uac00-\\ud7af]", text):
+    if re.search(r"[\uac00-\ud7af]", text):
         return "ko"
     if re.search(r"[A-Za-z]", text):
         return "en"
@@ -104,10 +104,10 @@ def process_page_ephemerally(
             regions = ocr.extract(source_path)
         except Exception as exc:
             raise PageProcessingError("OCR stage failed.") from exc
-        # Covers, art-only panels, and quiet transitions are valid pages.
-        # Preserve them byte-for-byte instead of treating them as OCR failures.
+        # Fail closed: without a positive text-region result we cannot prove that
+        # the source page contains no untranslated lettering.
         if not regions:
-            return image_bytes
+            raise PageProcessingError("No readable text regions; manual review required.")
 
         translated: list[dict[str, Any]] = []
         for region in regions:
