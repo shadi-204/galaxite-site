@@ -381,10 +381,17 @@
         .eq("chapter_id", String(resolvedChapterId))
         .order("page_number", { ascending: true });
       if (error) throw new Error("chapter_pages_unavailable");
-      return (Array.isArray(data) ? data : [])
+      const numbers = (Array.isArray(data) ? data : [])
         .map((row) => Number(row.page_number))
-        .filter((number) => Number.isSafeInteger(number) && number >= 1 && number <= 200)
         .sort((a, b) => a - b);
+      if (
+        !numbers.length ||
+        numbers.length > 200 ||
+        numbers.some((number, index) => !Number.isSafeInteger(number) || number !== index + 1)
+      ) {
+        throw new Error("chapter_page_order_invalid");
+      }
+      return numbers;
     };
 
     let numbers = await readNumbers();
