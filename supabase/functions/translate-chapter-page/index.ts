@@ -166,6 +166,7 @@ Deno.serve(async (request: Request) => {
     if (pageError) throw new Error("page_lookup_failed");
     if (!page?.image_url) return json(404, "chapter_page_not_found", headers);
 
+    const endpoint = workerEndpoint();
     let sourceUrl: URL;
     try {
       sourceUrl = new URL(page.image_url);
@@ -182,33 +183,33 @@ Deno.serve(async (request: Request) => {
 
     const sourceController = new AbortController();
     const sourceTimeout = setTimeout(() => sourceController.abort(), 20_000);
-    let sourceResponse: Response;
+    let sourceBytes: Uint8Array;
+    let sourceType: string;
     try {
-      sourceResponse = await fetch(sourceUrl.toString(), {
+      const sourceResponse = await fetch(sourceUrl.toString(), {
         method: "GET",
         redirect: "manual",
         signal: sourceController.signal,
         headers: { "Accept": "image/avif,image/webp,image/png,image/jpeg" },
       });
+      if (!sourceResponse.ok || sourceResponse.status >= 300 || sourceResponse.redirected) {
+        return json(502, "source_image_unavailable", headers);
+      }
+      sourceType = (sourceResponse.headers.get("content-type") || "")
+        .split(";", 1)[0].trim().toLowerCase();
+      if (!["image/png", "image/jpeg", "image/webp"].includes(sourceType)) {
+        return json(415, "source_media_type_rejected", headers);
+      }
+      sourceBytes = await readLimited(sourceResponse, MAX_SOURCE_BYTES);
     } finally {
       clearTimeout(sourceTimeout);
     }
-    if (!sourceResponse.ok || sourceResponse.status >= 300 || sourceResponse.redirected) {
-      return json(502, "source_image_unavailable", headers);
-    }
-    const sourceType = (sourceResponse.headers.get("content-type") || "")
-      .split(";", 1)[0].trim().toLowerCase();
-    if (!["image/png", "image/jpeg", "image/webp"].includes(sourceType)) {
-      return json(415, "source_media_type_rejected", headers);
-    }
-    const sourceBytes = await readLimited(sourceResponse, MAX_SOURCE_BYTES);
 
-    const endpoint = workerEndpoint();
     const workerController = new AbortController();
     const workerTimeout = setTimeout(() => workerController.abort(), 180_000);
-    let workerResponse: Response;
+    let outputBytes: Uint8Array;
     try {
-      workerResponse = await fetch(endpoint, {
+      const workerResponse = await fetch(endpoint, {
         method: "POST",
         redirect: "manual",
         signal: workerController.signal,
@@ -219,16 +220,16 @@ Deno.serve(async (request: Request) => {
         },
         body: sourceBytes,
       });
+      if (!workerResponse.ok || workerResponse.status >= 300 || workerResponse.redirected) {
+        return json(workerResponse.status === 429 ? 429 : 422, "page_translation_unavailable", headers);
+      }
+      const outputType = (workerResponse.headers.get("content-type") || "")
+        .split(";", 1)[0].trim().toLowerCase();
+      if (outputType !== "image/webp") return json(502, "worker_response_invalid", headers);
+      outputBytes = await readLimited(workerResponse, MAX_OUTPUT_BYTES);
     } finally {
       clearTimeout(workerTimeout);
     }
-    if (!workerResponse.ok || workerResponse.status >= 300 || workerResponse.redirected) {
-      return json(workerResponse.status === 429 ? 429 : 422, "page_translation_unavailable", headers);
-    }
-    const outputType = (workerResponse.headers.get("content-type") || "")
-      .split(";", 1)[0].trim().toLowerCase();
-    if (outputType !== "image/webp") return json(502, "worker_response_invalid", headers);
-    const outputBytes = await readLimited(workerResponse, MAX_OUTPUT_BYTES);
     const responseHeaders = new Headers(headers);
     responseHeaders.set("Content-Type", "image/webp");
     responseHeaders.set("Content-Length", String(outputBytes.byteLength));
