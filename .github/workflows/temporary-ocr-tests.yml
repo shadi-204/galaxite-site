@@ -183,6 +183,14 @@ jobs:
           PRIVILEGE_RESULTS=$(psql -qAt -F '|' -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT (SELECT relrowsecurity FROM pg_class WHERE oid='public.site_work_aliases'::regclass), (SELECT relrowsecurity FROM pg_class WHERE oid='public.site_work_source_links'::regclass), (SELECT relrowsecurity FROM pg_class WHERE oid='public.site_chapter_source_links'::regclass), NOT has_table_privilege('anon','public.site_work_aliases','SELECT'), has_table_privilege('authenticated','public.site_work_aliases','SELECT');")
           printf '%s\n' "$PRIVILEGE_RESULTS"
           test "$PRIVILEGE_RESULTS" = "t|t|t|t|t"
+      - name: Apply and verify work match review migration
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261129030000_work_match_review_decisions.sql
+          CHECKS=$(psql -qAt -F '|' -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT (SELECT relrowsecurity FROM pg_class WHERE oid='public.site_work_match_reviews'::regclass), NOT has_table_privilege('anon','public.site_work_match_reviews','SELECT'), has_function_privilege('authenticated','public.review_site_work_match(uuid,text)','EXECUTE'), NOT has_function_privilege('anon','public.review_site_work_match(uuid,text)','EXECUTE'), EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='site_work_source_links' AND column_name='proposed_work_id');")
+          printf '%s\\n' "$CHECKS"
+          test "$CHECKS" = "t|t|t|t|t"
       - name: Check browser JavaScript syntax
         run: |
           node --check catalog.js
