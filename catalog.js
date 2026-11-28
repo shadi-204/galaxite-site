@@ -375,14 +375,9 @@
       resolvedChapterId = chapter.id;
     }
 
-    const readNumbers = async () => {
-      const { data, error } = await db.from("site_chapter_pages")
-        .select("page_number")
-        .eq("chapter_id", String(resolvedChapterId))
-        .order("page_number", { ascending: true });
-      if (error) throw new Error("chapter_pages_unavailable");
-      const numbers = (Array.isArray(data) ? data : [])
-        .map((row) => Number(row.page_number))
+    const validatePageNumbers = (values) => {
+      const numbers = (Array.isArray(values) ? values : [])
+        .map((value) => Number(value))
         .sort((a, b) => a - b);
       if (
         numbers.length > 200 ||
@@ -393,26 +388,40 @@
       return numbers;
     };
 
+    const readNumbers = async () => {
+      const { data, error } = await db.from("site_chapter_pages")
+        .select("page_number")
+        .eq("chapter_id", String(resolvedChapterId))
+        .order("page_number", { ascending: true });
+      // If the public role cannot read this table, the metadata-only Edge
+      // Function below can return the safe page-number list instead.
+      if (error) return null;
+      return validatePageNumbers((Array.isArray(data) ? data : []).map((row) => row.page_number));
+    };
+
     let numbers = await readNumbers();
-    // Some chapters are populated lazily by the existing importer. Trigger that
-    // refresh without returning or caching source image URLs in the reader.
-    if (!numbers.length && db.functions?.invoke) {
+    if ((!numbers || !numbers.length) && db.functions?.invoke) {
+      let edgeNumbers = [];
       for (let attempt = 0; attempt < 24; attempt += 1) {
         const result = await db.functions.invoke("refresh-chapter-images", {
           body: { chapterId: String(resolvedChapterId), metadataOnly: true }
         });
-        if (!result.error && Array.isArray(result.data?.pageNumbers) && result.data.pageNumbers.length) break;
+        if (!result.error && Array.isArray(result.data?.pageNumbers) && result.data.pageNumbers.length) {
+          edgeNumbers = validatePageNumbers(result.data.pageNumbers);
+          break;
+        }
         if (!result.error && result.data?.pending && attempt < 23) {
           await new Promise((resolve) => setTimeout(resolve, 900));
           continue;
         }
         break;
       }
-      numbers = await readNumbers();
+      if (edgeNumbers.length) numbers = edgeNumbers;
+      else numbers = await readNumbers();
     }
 
-    if (!numbers.length) throw new Error("chapter_pages_not_found");
-    return [...new Set(numbers)];
+    if (!numbers || !numbers.length) throw new Error("chapter_pages_not_found");
+    return numbers;
   }
 
   async function getTranslatedChapterPage(chapterId, pageNumber, signal) {
