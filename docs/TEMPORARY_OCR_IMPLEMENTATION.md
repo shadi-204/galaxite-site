@@ -131,9 +131,11 @@ no-store responses, unsupported methods/paths, generic error handling, and the
 strict lettering-box gate. The same CI workflow now also applies the rate-limit migration to an
 ephemeral PostgreSQL 17 service, checks the atomic 2-allow/3rd-deny behavior
 and service-role-only grants, and runs Deno typechecking for the Supabase
-gateway. Run `46187469139` on commit
-`029129331aa0f5a4ff4aa7012207d5a67d2bdc7a` passed all 45 Python tests,
+gateway. Run `46187676918` on commit
+`c11ca796cf555decbec937246ff15f29240f157e` passed all 45 Python tests,
 the PostgreSQL migration/privilege checks, and the Edge Function typecheck.
+This run includes the bounded streaming JSON request reader and the public
+gateway's explicit denial of premium chapters until subscription checks exist.
 
 **Bubble-box stage added, real-page QA still pending:** the worker now has a
 BubblePop ONNX adapter (Apache-2.0, about 1.82 MiB) that segments speech-bubble
