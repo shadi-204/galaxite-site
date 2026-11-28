@@ -142,6 +142,8 @@ redirects, unsupported MIME types, and oversized source/output bodies.
 
 The function forwards the fetched image bytes to the private worker with the
 server-only bearer token, then streams the returned WebP bytes to the reader.
+The worker wait is capped at 120 seconds to stay below Supabase Free's current
+150-second Edge Function wall-clock/idle limits.
 It does not write image bytes to Storage, a database, or a CDN, and both gateway
 and worker responses use no-store cache headers. The browser never receives the
 worker URL or secret.
