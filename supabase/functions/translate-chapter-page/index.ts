@@ -51,6 +51,13 @@ async function hashClientIp(ip: string): Promise<string> {
     .join("");
 }
 
+function asArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  return bytes.buffer.slice(
+    bytes.byteOffset,
+    bytes.byteOffset + bytes.byteLength,
+  ) as ArrayBuffer;
+}
+
 async function readLimited(response: Response, limit: number): Promise<Uint8Array> {
   const rawLength = response.headers.get("content-length");
   if (rawLength) {
@@ -222,7 +229,7 @@ Deno.serve(async (request: Request) => {
           "Content-Type": sourceType,
           "Accept": "image/webp",
         },
-        body: sourceBytes,
+        body: asArrayBuffer(sourceBytes),
       });
       if (workerResponse.status !== 200 || workerResponse.redirected) {
         return json(workerResponse.status === 429 ? 429 : 422, "page_translation_unavailable", headers);
@@ -237,7 +244,7 @@ Deno.serve(async (request: Request) => {
     const responseHeaders = new Headers(headers);
     responseHeaders.set("Content-Type", "image/webp");
     responseHeaders.set("Content-Length", String(outputBytes.byteLength));
-    return new Response(outputBytes, { status: 200, headers: responseHeaders });
+    return new Response(asArrayBuffer(outputBytes), { status: 200, headers: responseHeaders });
   } catch (error) {
     // Never expose source URLs, page text, secrets, or internal provider errors.
     console.error("translate-chapter-page failed:", error instanceof Error ? error.message : "unknown");
