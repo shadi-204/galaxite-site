@@ -28,7 +28,7 @@ set search_path = public
 as $function$
 declare
   v_now timestamptz := clock_timestamp();
-  v_bucket timestamptz := date_trunc('minute', clock_timestamp());
+  v_bucket timestamptz := date_trunc('minute', v_now);
   v_count integer;
 begin
   if p_ip_hash is null or p_ip_hash !~ '^[0-9a-f]{64}$' then
