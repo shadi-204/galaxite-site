@@ -111,8 +111,8 @@ class TemporaryOCRProviderTests(unittest.TestCase):
             with Image.open(output) as rendered:
                 self.assertEqual(rendered.size, (64, 64))
                 self.assertNotEqual(
-                    list(rendered.convert("RGB").getdata()),
-                    list(Image.new("RGB", (64, 64), "white").getdata()),
+                    rendered.convert("RGB").tobytes(),
+                    Image.new("RGB", (64, 64), "white").tobytes(),
                 )
 
 
