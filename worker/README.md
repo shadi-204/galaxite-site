@@ -73,6 +73,26 @@ The service-role key is highly privileged. Do not paste it into chat, commit it,
 
 The worker currently implements scheduled `discover_works`, `fetch_chapter`, and Asura-specific `fetch_asura_chapter`. Chapter localization/OCR/cleaning/translation/typesetting are separate stages and are not claimed to be automated by this worker. Private chapter images remain in the private Storage bucket. Configure the site's signed-URL reader before exposing those images to readers.
 
+
+### Optional offline translation setup
+
+The worker has a separate optional dependency file so the ingestion worker and
+lightweight CI tests do not download translation runtimes or model weights:
+
+```bash
+python -m pip install -r worker/requirements-translation.txt
+argospm update
+argospm install translate-ko_en
+argospm install translate-en_ar
+```
+
+The intended Korean-to-Arabic route is Korean → English → Arabic. English text
+uses English → Arabic directly. Argos language models are separate downloads and
+must be installed on the private worker before enabling this provider. Do not
+download them in GitHub Actions or commit model files to the repository. If either
+required pair is missing, translation fails closed and the page is not returned
+as a successful Arabic result.
+
 ## Safety and failure handling
 
 - No automatic publishing.
