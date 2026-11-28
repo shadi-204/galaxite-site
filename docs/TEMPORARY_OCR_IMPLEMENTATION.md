@@ -103,8 +103,9 @@ and `Cache-Control: private, no-store` on success and error responses. It does
 not write input or output image bytes to Supabase Storage or a CDN.
 
 The worker loads only local PaddleOCR detection/recognition model directories,
-a local LaMa ONNX file, and a local Arabic font path supplied through server
-environment variables. It does not download model weights at startup. The API
+a local LaMa ONNX file, a local BubblePop ONNX file, and a local Arabic font
+path supplied through server environment variables. It does not download model
+weights at startup. The API
 token is read only from `GALAXITE_OCR_API_TOKEN` and must be at least 32
 characters; never place it in browser code or Git. The worker is deliberately
 single-page-at-a-time on CPU, applies a 30-second request-body read timeout, and
