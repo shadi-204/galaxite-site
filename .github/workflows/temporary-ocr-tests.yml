@@ -49,8 +49,12 @@ jobs:
         run: |
           psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;"
           psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261128195000_temporary_ocr_gateway_rate_limits.sql
-          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SET ROLE service_role; SELECT public.consume_site_ocr_rate_limit(repeat('a', 64), 2); SELECT public.consume_site_ocr_rate_limit(repeat('a', 64), 2); SELECT public.consume_site_ocr_rate_limit(repeat('a', 64), 2);"
-          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT NOT has_table_privilege('anon', 'public.site_ocr_request_limits', 'SELECT') AS anon_table_denied, NOT has_function_privilege('anon', 'public.consume_site_ocr_rate_limit(text,integer)', 'EXECUTE') AS anon_rpc_denied, (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.site_ocr_request_limits'::regclass) AS rls_enabled, has_table_privilege('service_role', 'public.site_ocr_request_limits', 'INSERT') AS service_role_can_insert;"
+          RATE_RESULTS=$(psql -qAt -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SET ROLE service_role; SELECT public.consume_site_ocr_rate_limit(repeat('a', 64), 2); SELECT public.consume_site_ocr_rate_limit(repeat('a', 64), 2); SELECT public.consume_site_ocr_rate_limit(repeat('a', 64), 2);")
+          printf '%s\\n' "$RATE_RESULTS"
+          test "$RATE_RESULTS" = "$(printf 't\\nt\\nf')"
+          PRIVILEGE_RESULTS=$(psql -qAt -F '|' -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT NOT has_table_privilege('anon', 'public.site_ocr_request_limits', 'SELECT'), NOT has_function_privilege('anon', 'public.consume_site_ocr_rate_limit(text,integer)', 'EXECUTE'), (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.site_ocr_request_limits'::regclass), has_table_privilege('service_role', 'public.site_ocr_request_limits', 'INSERT');")
+          printf '%s\\n' "$PRIVILEGE_RESULTS"
+          test "$PRIVILEGE_RESULTS" = "t|t|t|t"
       - name: Check Python syntax across worker modules
         run: python -m compileall -q worker
       - name: Run worker unit tests
