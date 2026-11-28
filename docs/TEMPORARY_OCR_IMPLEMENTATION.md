@@ -146,7 +146,7 @@ It does not write image bytes to Storage, a database, or a CDN, and both gateway
 and worker responses use no-store cache headers. The browser never receives the
 worker URL or secret.
 
-A database-backed rate limiter stores only a SHA-256 digest of the caller IP
+A database-backed rate limiter stores only a keyed HMAC-SHA-256 digest of the caller IP (using the server-only service key)
 and allows at most 40 page requests per minute per digest. Apply
 `20261128195000_temporary_ocr_gateway_rate_limits.sql` before deploying the
 function. The function-specific `verify_jwt = false` setting is intentional
