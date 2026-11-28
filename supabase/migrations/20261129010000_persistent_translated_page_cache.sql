@@ -162,6 +162,7 @@ revoke all on function public.claim_site_translated_page(uuid, integer, text, in
 revoke all on function public.complete_site_translated_page(uuid, integer, uuid, text, bigint, text) from public, anon, authenticated;
 revoke all on function public.fail_site_translated_page(uuid, integer, uuid) from public, anon, authenticated;
 revoke all on function public.touch_site_translated_page(uuid, integer) from public, anon, authenticated;
+revoke all on function public.invalidate_site_translated_page(uuid, integer, text) from public, anon, authenticated;
 grant execute on function public.claim_site_translated_page(uuid, integer, text, integer) to service_role;
 grant execute on function public.complete_site_translated_page(uuid, integer, uuid, text, bigint, text) to service_role;
 grant execute on function public.fail_site_translated_page(uuid, integer, uuid) to service_role;
