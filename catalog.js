@@ -385,7 +385,6 @@
         .map((row) => Number(row.page_number))
         .sort((a, b) => a - b);
       if (
-        !numbers.length ||
         numbers.length > 200 ||
         numbers.some((number, index) => !Number.isSafeInteger(number) || number !== index + 1)
       ) {
@@ -398,12 +397,12 @@
     // Some chapters are populated lazily by the existing importer. Trigger that
     // refresh without returning or caching source image URLs in the reader.
     if (!numbers.length && db.functions?.invoke) {
-      for (let attempt = 0; attempt < 8; attempt += 1) {
+      for (let attempt = 0; attempt < 24; attempt += 1) {
         const result = await db.functions.invoke("refresh-chapter-images", {
           body: { chapterId: String(resolvedChapterId), metadataOnly: true }
         });
         if (!result.error && Array.isArray(result.data?.pageNumbers) && result.data.pageNumbers.length) break;
-        if (!result.error && result.data?.pending && attempt < 7) {
+        if (!result.error && result.data?.pending && attempt < 23) {
           await new Promise((resolve) => setTimeout(resolve, 900));
           continue;
         }
