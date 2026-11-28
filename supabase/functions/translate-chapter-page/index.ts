@@ -173,6 +173,18 @@ async function databaseRequest(path: string, init: RequestInit = {}): Promise<an
   return raw ? JSON.parse(raw) : null;
 }
 
+function encodeStorageObjectPath(raw: string): string {
+  if (!raw || raw.length > 1024 || raw.startsWith("/") || raw.includes("\\")) {
+    throw new Error("storage_path_invalid");
+  }
+  const segments = raw.split("/");
+  if (segments.some((segment) =>
+    !segment || segment === "." || segment === ".." ||
+    /[\\u0000-\\u001f\\u007f]/.test(segment)
+  )) throw new Error("storage_path_invalid");
+  return segments.map((segment) => encodeURIComponent(segment)).join("/");
+}
+
 function workerEndpoint(): string {
   if (!WORKER_BASE || !WORKER_TOKEN || WORKER_TOKEN.length < 32) {
     throw new Error("worker_not_configured");
@@ -249,38 +261,63 @@ Deno.serve(async (request: Request) => {
     if (!work?.is_published) return json(404, "published_work_not_found", headers);
 
     const pageRows = await databaseRequest(
-      `site_chapter_pages?select=page_number,image_url&chapter_id=eq.${encodeURIComponent(chapterId)}&page_number=eq.${pageNumber}&limit=1`,
+      `site_chapter_pages?select=page_number,image_url,storage_path&chapter_id=eq.${encodeURIComponent(chapterId)}&page_number=eq.${pageNumber}&limit=1`,
     );
     const page = Array.isArray(pageRows) ? pageRows[0] : null;
-    if (!page?.image_url) return json(404, "chapter_page_not_found", headers);
+    if (!page || (!page.image_url && !page.storage_path)) {
+      return json(404, "chapter_page_not_found", headers);
+    }
 
     const endpoint = workerEndpoint();
-    let sourceUrl: URL;
-    try {
-      sourceUrl = new URL(page.image_url);
-    } catch {
-      return json(400, "page_url_invalid", headers);
-    }
-    if (
-      sourceUrl.protocol !== "https:" ||
-      sourceUrl.hostname !== "cdn.asurascans.com" ||
-      (sourceUrl.port !== "" && sourceUrl.port !== "443") ||
-      !sourceUrl.pathname.startsWith(PAGE_PATH) ||
-      sourceUrl.username ||
-      sourceUrl.password
-    ) return json(403, "page_host_not_allowed", headers);
-
     const sourceController = new AbortController();
     const sourceTimeout = setTimeout(() => sourceController.abort(), 20_000);
     let sourceBytes: Uint8Array;
     let sourceType: string;
     try {
-      const sourceResponse = await fetch(sourceUrl.toString(), {
-        method: "GET",
-        redirect: "manual",
-        signal: sourceController.signal,
-        headers: { "Accept": "image/avif,image/webp,image/png,image/jpeg" },
-      });
+      let sourceResponse: Response;
+      if (page.image_url) {
+        let sourceUrl: URL;
+        try {
+          sourceUrl = new URL(page.image_url);
+        } catch {
+          return json(400, "page_url_invalid", headers);
+        }
+        if (
+          sourceUrl.protocol !== "https:" ||
+          sourceUrl.hostname !== "cdn.asurascans.com" ||
+          (sourceUrl.port !== "" && sourceUrl.port !== "443") ||
+          !sourceUrl.pathname.startsWith(PAGE_PATH) ||
+          sourceUrl.username ||
+          sourceUrl.password
+        ) return json(403, "page_host_not_allowed", headers);
+
+        sourceResponse = await fetch(sourceUrl.toString(), {
+          method: "GET",
+          redirect: "manual",
+          signal: sourceController.signal,
+          headers: { "Accept": "image/avif,image/webp,image/png,image/jpeg" },
+        });
+      } else {
+        // Private Storage assets are read only by this trusted server gateway.
+        // The original object is never sent directly to the browser.
+        const objectPath = encodeStorageObjectPath(String(page.storage_path));
+        const storageUrl = SUPABASE_URL.replace(/\\/+$/, "") +
+          "/storage/v1/object/authenticated/galaxite-chapters/" + objectPath;
+        const storageHeaders = new Headers({
+          "Accept": "image/webp,image/png,image/jpeg",
+          "apikey": SERVICE_KEY,
+        });
+        if (!SERVICE_KEY.startsWith("sb_secret_")) {
+          storageHeaders.set("Authorization", `Bearer ${SERVICE_KEY}`);
+        }
+        sourceResponse = await fetch(storageUrl, {
+          method: "GET",
+          redirect: "manual",
+          signal: sourceController.signal,
+          headers: storageHeaders,
+        });
+      }
+
       if (sourceResponse.status !== 200 || sourceResponse.redirected) {
         return json(502, "source_image_unavailable", headers);
       }
