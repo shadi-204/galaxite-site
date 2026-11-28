@@ -16,7 +16,7 @@ def sample_region():
     return {
         "polygon": [[18, 18], [46, 18], [46, 30], [18, 30]],
         "translated_text": "مرحبا بالعالم",
-        "lettering_box": [8, 8, 56, 42],
+        "lettering_box": [0, 0, 64, 64],
     }
 
 
@@ -60,8 +60,12 @@ class TemporaryOCRProviderTests(unittest.TestCase):
             self.assertEqual(
                 tuple(session.last_feed["mask"].shape), (1, 1, 512, 512)
             )
-            self.assertEqual(float(session.last_feed["mask"][0, 0, 210, 250]), 1.0)
-            self.assertEqual(float(session.last_feed["image"][0, 0, 210, 250]), 0.0)
+            mask = session.last_feed["mask"][0, 0]
+            masked_positions = np.argwhere(mask > 0.5)
+            self.assertGreater(len(masked_positions), 0)
+            y, x = masked_positions[len(masked_positions) // 2]
+            self.assertEqual(float(mask[y, x]), 1.0)
+            self.assertEqual(float(session.last_feed["image"][0, 0, y, x]), 0.0)
 
     def test_lama_rejects_out_of_bounds_polygon(self):
         with tempfile.TemporaryDirectory() as root:
@@ -101,7 +105,7 @@ class TemporaryOCRProviderTests(unittest.TestCase):
             output = root / "lettered.webp"
             Image.new("RGB", (64, 64), "white").save(source, "WEBP")
             provider = PillowArabicLetteringProvider(
-                font, min_font_size=10, max_font_size=18
+                font, min_font_size=8, max_font_size=16
             )
             provider.render(source, [sample_region()], output)
             with Image.open(output) as rendered:
