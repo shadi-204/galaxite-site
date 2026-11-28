@@ -1,11 +1,27 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
-const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
-const PUBLIC_KEY =
+
+function namedKey(raw: string | undefined, fallback: string): string {
+  if (!raw) return fallback;
+  try {
+    const keys = JSON.parse(raw);
+    return typeof keys?.default === "string" && keys.default
+      ? keys.default
+      : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+const SERVICE_KEY = namedKey(
+  Deno.env.get("SUPABASE_SECRET_KEYS"),
+  Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "",
+);
+const PUBLIC_KEY = namedKey(
+  Deno.env.get("SUPABASE_PUBLISHABLE_KEYS"),
   Deno.env.get("GALAXITE_PUBLIC_KEY") ||
-  "sb_publishable_0_SCF5uAaN3b9oQECQLHeQ_OZwbwfN7";
+    "sb_publishable_0_SCF5uAaN3b9oQECQLHeQ_OZwbwfN7",
+);
 const WORKER_BASE = Deno.env.get("GALAXITE_OCR_WORKER_URL") || "";
 const WORKER_TOKEN = Deno.env.get("GALAXITE_OCR_API_TOKEN") || "";
 const MAX_SOURCE_BYTES = 18 * 1024 * 1024;
@@ -102,6 +118,25 @@ async function readLimited(response: Response, limit: number): Promise<Uint8Arra
   return result;
 }
 
+async function databaseRequest(path: string, init: RequestInit = {}): Promise<any> {
+  if (!SUPABASE_URL || !SERVICE_KEY) throw new Error("database_not_configured");
+  const headers = new Headers(init.headers);
+  headers.set("apikey", SERVICE_KEY);
+  // New sb_secret keys authenticate through apikey only; legacy service_role
+  // JWT keys also need Authorization to select the elevated Postgres role.
+  if (!SERVICE_KEY.startsWith("sb_secret_")) {
+    headers.set("Authorization", `Bearer ${SERVICE_KEY}`);
+  }
+  headers.set("Content-Type", "application/json");
+  const response = await fetch(`${SUPABASE_URL.replace(/\\/+$/, "")}/rest/v1/${path}`, {
+    ...init,
+    headers,
+  });
+  const raw = await response.text();
+  if (!response.ok) throw new Error(`database_request_failed_${response.status}`);
+  return raw ? JSON.parse(raw) : null;
+}
+
 function workerEndpoint(): string {
   if (!WORKER_BASE || !WORKER_TOKEN || WORKER_TOKEN.length < 32) {
     throw new Error("worker_not_configured");
@@ -148,40 +183,30 @@ Deno.serve(async (request: Request) => {
     }
     if (!SUPABASE_URL || !SERVICE_KEY) return json(503, "database_not_configured", headers);
 
-    const db = createClient(SUPABASE_URL, SERVICE_KEY, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
     const ip = request.headers.get("cf-connecting-ip") || "unknown";
     const ipHash = await hashClientIp(ip, SERVICE_KEY);
-    const { data: rateAllowed, error: rateError } = await db.rpc(
-      "consume_site_ocr_rate_limit",
-      { p_ip_hash: ipHash, p_limit: MAX_PAGES_PER_MINUTE },
-    );
-    if (rateError) throw new Error("rate_limit_service_unavailable");
+    const rateAllowed = await databaseRequest("rpc/consume_site_ocr_rate_limit", {
+      method: "POST",
+      body: JSON.stringify({ p_ip_hash: ipHash, p_limit: MAX_PAGES_PER_MINUTE }),
+    });
     if (rateAllowed !== true) return json(429, "rate_limited", headers);
-    const { data: chapter, error: chapterError } = await db
-      .from("site_chapters")
-      .select("id,work_id,is_published")
-      .eq("id", chapterId)
-      .maybeSingle();
-    if (chapterError) throw new Error("chapter_lookup_failed");
+
+    const chapterRows = await databaseRequest(
+      `site_chapters?select=id,work_id,is_published&id=eq.${encodeURIComponent(chapterId)}&limit=1`,
+    );
+    const chapter = Array.isArray(chapterRows) ? chapterRows[0] : null;
     if (!chapter?.is_published) return json(404, "published_chapter_not_found", headers);
 
-    const { data: work, error: workError } = await db
-      .from("site_works")
-      .select("id,is_published")
-      .eq("id", chapter.work_id)
-      .maybeSingle();
-    if (workError) throw new Error("work_lookup_failed");
+    const workRows = await databaseRequest(
+      `site_works?select=id,is_published&id=eq.${encodeURIComponent(chapter.work_id)}&limit=1`,
+    );
+    const work = Array.isArray(workRows) ? workRows[0] : null;
     if (!work?.is_published) return json(404, "published_work_not_found", headers);
 
-    const { data: page, error: pageError } = await db
-      .from("site_chapter_pages")
-      .select("page_number,image_url")
-      .eq("chapter_id", chapterId)
-      .eq("page_number", pageNumber)
-      .maybeSingle();
-    if (pageError) throw new Error("page_lookup_failed");
+    const pageRows = await databaseRequest(
+      `site_chapter_pages?select=page_number,image_url&chapter_id=eq.${encodeURIComponent(chapterId)}&page_number=eq.${pageNumber}&limit=1`,
+    );
+    const page = Array.isArray(pageRows) ? pageRows[0] : null;
     if (!page?.image_url) return json(404, "chapter_page_not_found", headers);
 
     const endpoint = workerEndpoint();
