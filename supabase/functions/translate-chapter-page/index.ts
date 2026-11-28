@@ -41,9 +41,17 @@ function json(status: number, code: string, headers: Headers): Response {
   return new Response(JSON.stringify({ error: code }), { status, headers: responseHeaders });
 }
 
-async function hashClientIp(ip: string): Promise<string> {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
+async function hashClientIp(ip: string, secret: string): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const digest = await crypto.subtle.sign(
+    "HMAC",
+    key,
     new TextEncoder().encode(ip),
   );
   return Array.from(new Uint8Array(digest))
@@ -144,7 +152,7 @@ Deno.serve(async (request: Request) => {
       auth: { persistSession: false, autoRefreshToken: false },
     });
     const ip = request.headers.get("cf-connecting-ip") || "unknown";
-    const ipHash = await hashClientIp(ip);
+    const ipHash = await hashClientIp(ip, SERVICE_KEY);
     const { data: rateAllowed, error: rateError } = await db.rpc(
       "consume_site_ocr_rate_limit",
       { p_ip_hash: ipHash, p_limit: MAX_PAGES_PER_MINUTE },
