@@ -142,6 +142,22 @@ begin
 end;
 $function$;
 
+create or replace function public.invalidate_site_translated_page(
+  p_chapter_id uuid, p_page_number integer, p_pipeline_version text
+)
+returns boolean language plpgsql security invoker set search_path = public
+as $function$
+begin
+  update public.site_translated_pages
+  set status = 'failed', object_key = null, content_type = null,
+      byte_size = null, sha256 = null, lease_token = null,
+      lease_expires_at = null, updated_at = now()
+  where chapter_id = p_chapter_id and page_number = p_page_number
+    and status = 'ready' and pipeline_version = p_pipeline_version;
+  return found;
+end;
+$function$;
+
 revoke all on function public.claim_site_translated_page(uuid, integer, text, integer) from public, anon, authenticated;
 revoke all on function public.complete_site_translated_page(uuid, integer, uuid, text, bigint, text) from public, anon, authenticated;
 revoke all on function public.fail_site_translated_page(uuid, integer, uuid) from public, anon, authenticated;
@@ -150,4 +166,5 @@ grant execute on function public.claim_site_translated_page(uuid, integer, text,
 grant execute on function public.complete_site_translated_page(uuid, integer, uuid, text, bigint, text) to service_role;
 grant execute on function public.fail_site_translated_page(uuid, integer, uuid) to service_role;
 grant execute on function public.touch_site_translated_page(uuid, integer) to service_role;
+grant execute on function public.invalidate_site_translated_page(uuid, integer, text) to service_role;
 
