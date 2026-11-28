@@ -69,7 +69,9 @@ jobs:
         with:
           deno-version: v2.x
       - name: Typecheck temporary OCR Supabase gateway
-        run: deno check --no-lock supabase/functions/translate-chapter-page/index.ts
+        run: |
+          deno check --no-lock supabase/functions/translate-chapter-page/index.ts
+          deno check --no-lock supabase/functions/refresh-chapter-images/index.ts
 
   real-model-smoke:
     # Run the expensive model download/inference only on the explicitly marked
