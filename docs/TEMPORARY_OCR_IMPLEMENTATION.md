@@ -198,3 +198,21 @@ GitHub Actions run [46196302148](https://github.com/shadi-204/galaxite-site/acti
 This is a real-weight/runtime smoke test, not an end-to-end manga translation or visual-quality benchmark. In particular, it does not yet prove that BubblePop finds every bubble in Galaxite artwork, that LaMa restores real page backgrounds cleanly, or that Arabic text fits each bubble. The 45-test worker/gateway suite also passed in run `46196302126`.
 
 A follow-up explicitly marked development-branch CI run `46196701399` is currently executing the same model smoke test alongside the unit/security suite. Its result must be checked before treating the latest commit as verified.
+
+
+## Real-model synthetic page integration test (2026-11-29)
+
+GitHub Actions run [46196972207](https://github.com/shadi-204/galaxite-site/actions/runs/46196972207) passed the full real-weight single-page pipeline on an ephemeral Linux CPU runner. The test generated a comic-style speech balloon in a temporary directory, ran PaddleOCR, Argos English-to-Arabic translation, LaMa ONNX inpainting, BubblePop speech-bubble matching, and Pillow/RAQM Arabic lettering, then validated WebP output with unchanged dimensions. BubblePop matched one bubble and the Arabic lettering stage passed. The synthetic page and processed output were not uploaded as artifacts and were deleted with the temporary directory. LaMa and BubblePop model files were removed at the end of the job.
+
+This verifies that the selected components can complete one synthetic page together. It is not a visual-quality benchmark on licensed Galaxite pages, does not prove every real bubble shape is detected, and does not establish long-chapter throughput.
+
+## Arabic-only reader integration (development branch, not deployed)
+
+- The reader now asks the catalog only for ordered page numbers and requests each translated WebP page from the Supabase page gateway.
+- Original page URLs are not inserted into the reader DOM or returned to the browser by the new page-number method.
+- Pages load progressively near the viewport. Requests are serialized to match the CPU worker's single-page concurrency.
+- The normal reader shows Arabic loading/error states only. It never falls back to the original image. Each page receives one automatic retry and one user-triggered retry.
+- Translated image bytes are held in memory as Blob URLs only. Requests are sent with no-store semantics; Blob URLs are revoked and pending requests aborted when leaving the chapter.
+- Page numbering must be a complete 1..N sequence within the gateway's 200-page limit. An incomplete or invalid sequence fails the chapter rather than silently omitting a page.
+
+This is front-end code integration only. The private worker, Supabase function, secrets, and rate-limit migration have not been deployed or configured live. Until those services are deployed and tested on a real licensed page, the public website is not an active automatic Arabic translator.
