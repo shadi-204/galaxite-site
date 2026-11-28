@@ -49,7 +49,9 @@ class TemporaryReaderContractTests(unittest.TestCase):
         adapter = self.read("supabase/functions/_shared/r2-translated-pages.ts")
         self.assertIn("assertR2Configured()", gateway)
         self.assertIn("claim_site_translated_page", gateway)
-        self.assertIn("readTranslatedPageFromR2", gateway)
+        self.assertIn("getTranslatedPageMetadata", gateway)
+        self.assertIn("getTranslatedPageReadUrl", gateway)
+        self.assertNotIn("readTranslatedPageFromR2", gateway)
         self.assertIn("writeTranslatedPageToR2", gateway)
         self.assertIn("invalidate_site_translated_page", gateway)
         self.assertIn("await sha256Hex(cachedBytes)", gateway)
@@ -65,6 +67,17 @@ class TemporaryReaderContractTests(unittest.TestCase):
         self.assertIn("to service_role", migration)
         self.assertIn("invalidate_site_translated_page", workflow)
         self.assertIn("invalidated cache could not be regenerated", workflow)
+
+    def test_reader_downloads_from_short_lived_r2_url_without_gateway_proxy(self):
+        catalog = self.read("catalog.js")
+        gateway = self.read("supabase/functions/translate-chapter-page/index.ts")
+        deployment = self.read("worker/DEPLOYMENT_OCR.md")
+        self.assertIn('signedUrl.hostname.endsWith(".r2.cloudflarestorage.com")', catalog)
+        self.assertIn('signedUrl.searchParams.has("X-Amz-Signature")', catalog)
+        self.assertIn('method: "GET"', catalog)
+        self.assertIn("getTranslatedPageReadUrl(objectKey, 300)", gateway)
+        self.assertIn('"AllowedMethods": ["GET", "HEAD"]', deployment)
+        self.assertIn("short-lived (5-minute) presigned GET URL", deployment)
 
     def test_page_discovery_rejects_missing_or_nonsequential_pages(self):
         catalog = self.read("catalog.js")
