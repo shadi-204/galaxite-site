@@ -177,7 +177,10 @@ class PaddleOCRProvider:
         self.engine = engine
 
     def extract(self, image_path: Path) -> list[dict[str, Any]]:
-        from paddle_ocr_batch import normalize_prediction
+        try:
+            from .paddle_ocr_batch import normalize_prediction
+        except ImportError:
+            from paddle_ocr_batch import normalize_prediction
 
         predictions = list(self.engine.predict(input=str(image_path)))
         if not predictions:
