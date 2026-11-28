@@ -176,7 +176,12 @@ class ArgosTranslationProvider:
         if not source_language:
             raise PageProcessingError("Source language must be identified before translation.")
         get_translation = argostranslate.translate.get_translation_from_codes
-        direct = get_translation(source_language, target_language)
+        def lookup(from_code: str, to_code: str):
+            try:
+                return get_translation(from_code, to_code)
+            except Exception:
+                return None
+        direct = lookup(source_language, target_language)
         if direct is not None:
             translated = direct.translate(text)
             if translated:
@@ -185,8 +190,8 @@ class ArgosTranslationProvider:
         # A direct KO->AR model may not be installed. Use KO->EN->AR only
         # when both offline language pairs are present.
         if source_language == "ko" and target_language == "ar":
-            ko_en = get_translation("ko", "en")
-            en_ar = get_translation("en", "ar")
+            ko_en = lookup("ko", "en")
+            en_ar = lookup("en", "ar")
             if ko_en is not None and en_ar is not None:
                 intermediate = ko_en.translate(text)
                 translated = en_ar.translate(intermediate) if intermediate else ""
