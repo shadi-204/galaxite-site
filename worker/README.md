@@ -80,3 +80,27 @@ The worker currently implements scheduled `discover_works`, `fetch_chapter`, and
 - Redirects to other hosts, HTTP URLs, private-network targets, unsupported media, and oversized files are rejected.
 - Failed jobs retry through the existing claim recovery flow; after three attempts they move to `needs_attention`.
 - Never store secrets in source control. Keep model weights and downloaded chapter files out of the repository.
+
+
+## Temporary OCR pipeline foundation
+
+`temporary_ocr_pipeline.py` adds a fail-closed, one-page orchestration boundary:
+OCR regions and confidence are validated, translations are requested through an
+adapter, inpainting and Arabic lettering are mandatory provider interfaces, and
+all intermediate files live in a `TemporaryDirectory` that is removed on success
+or failure. It accepts image bytes only; it deliberately does not fetch URLs,
+resolve chapter IDs, expose an HTTP endpoint, or persist output images.
+
+The optional `ArgosTranslationProvider` requires Argos and an installed language
+pair on the worker. The `PaddleOCRProvider` wraps an already initialized PaddleOCR
+3.x engine. **No production inpainting or lettering provider is configured yet**;
+the pipeline therefore cannot produce reader-ready pages until those providers
+and a trusted authorization/API adapter are implemented and tested. Do not connect
+this module directly to the public reader yet.
+
+Run its lightweight tests (Pillow only; no model download):
+
+```bash
+python -m pip install Pillow
+python -m unittest discover -s worker -p 'test_*.py'
+```
