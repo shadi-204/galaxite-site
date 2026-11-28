@@ -8,6 +8,16 @@ on:
     branches:
       - feature/temporary-ocr-reader
   workflow_dispatch:
+    inputs:
+      run_real_model_smoke:
+        description: "Download model weights temporarily and run the synthetic OCR integration test"
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: temporary-ocr-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -76,7 +86,7 @@ jobs:
   real-model-smoke:
     # Run the expensive model download/inference only on the explicitly marked
     # development-branch commit. It never runs on main or the preview branch.
-    if: github.ref == 'refs/heads/feature/temporary-ocr-reader' && contains(github.event.head_commit.message, '[run-ocr-model-smoke]')
+    if: github.ref == 'refs/heads/feature/temporary-ocr-reader' && ((github.event_name == 'workflow_dispatch' && inputs.run_real_model_smoke == true) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[run-ocr-model-smoke]')))
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
