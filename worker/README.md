@@ -96,9 +96,10 @@ as a successful Arabic result.
 
 ### Optional LaMa cleanup and Arabic lettering providers
 
-`temporary_ocr_providers.py` contains two opt-in local providers:
+`temporary_ocr_providers.py` contains opt-in local providers:
 
 - `LaMaONNXInpaintingProvider` runs a preloaded ONNX Runtime session on 512×512 square crops around OCR polygons. It dilates the mask, zeros masked input pixels as required by the model, and composites the reconstruction only through the mask so the rest of the page is preserved.
+- `BubblePopArabicLetteringProvider` uses the small Apache-2.0 BubblePop ONNX model to match OCR regions to segmented speech-bubble interiors, derive a safe inner rectangle, and combine multiple OCR lines into one Arabic block. Unmatched text fails closed.
 - `PillowArabicLetteringProvider` uses Pillow's RAQM engine for Arabic shaping and right-to-left layout. It requires an explicit Arabic font path and refuses to render if RAQM is unavailable or the text cannot fit.
 
 The selected model candidate is `sapienkit/LaMa-ONNX` (`lama_fp32.onnx`), whose model card documents the image/mask tensor contract and Apache-2.0 license. The model is about 208 MB and is **not** downloaded by the app, CI, or this repository. Download it manually to a private worker model directory only when you are ready to test:
@@ -142,12 +143,13 @@ resolve chapter IDs, expose an HTTP endpoint, or persist output images.
 
 The optional `ArgosTranslationProvider` requires Argos and an installed language
 pair on the worker. The `PaddleOCRProvider` wraps an already initialized PaddleOCR
-3.x engine. **No production inpainting or lettering provider is configured yet**;
-the pipeline therefore cannot produce reader-ready pages until those providers
-and a trusted authorization/API adapter are implemented and tested. Do not connect
-this module directly to the public reader yet.
+3.x engine. A separate private byte-only HTTP service now wires PaddleOCR, Argos,
+LaMa, BubblePop, and Arabic lettering when all local model files and fonts are
+configured. A Supabase gateway also exists in the development branch, but neither
+service is deployed, no model weights have been downloaded, and no real manga
+page has passed visual QA. Do not connect this module to the public reader yet.
 
-Run its lightweight tests (Pillow only; no model download):
+Run its lightweight tests (Pillow, NumPy, and headless OpenCV; no model download):
 
 ```bash
 python -m pip install Pillow
