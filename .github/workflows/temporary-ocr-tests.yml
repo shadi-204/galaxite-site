@@ -55,6 +55,12 @@ jobs:
           PRIVILEGE_RESULTS=$(psql -qAt -F '|' -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT NOT has_table_privilege('anon', 'public.site_ocr_request_limits', 'SELECT'), NOT has_function_privilege('anon', 'public.consume_site_ocr_rate_limit(text,integer)', 'EXECUTE'), (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.site_ocr_request_limits'::regclass), has_table_privilege('service_role', 'public.site_ocr_request_limits', 'INSERT');")
           printf '%s\n' "$PRIVILEGE_RESULTS"
           test "$PRIVILEGE_RESULTS" = "t|t|t|t"
+      - name: Check browser JavaScript syntax
+        run: |
+          node --check catalog.js
+          node --check temporary-reader.js
+          node --check app.js
+          node --check sw.js
       - name: Check Python syntax across worker modules
         run: python -m compileall -q worker
       - name: Run worker unit tests
