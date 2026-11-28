@@ -13,12 +13,20 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable
 
-from .temporary_ocr_pipeline import (
-    MAX_INPUT_BYTES,
-    MAX_OUTPUT_BYTES,
-    PageProcessingError,
-    process_page_ephemerally,
-)
+try:
+    from .temporary_ocr_pipeline import (
+        MAX_INPUT_BYTES,
+        MAX_OUTPUT_BYTES,
+        PageProcessingError,
+        process_page_ephemerally,
+    )
+except ImportError:  # support unittest discovery with worker/ on sys.path
+    from temporary_ocr_pipeline import (
+        MAX_INPUT_BYTES,
+        MAX_OUTPUT_BYTES,
+        PageProcessingError,
+        process_page_ephemerally,
+    )
 
 
 class APIConfigurationError(RuntimeError):
@@ -70,15 +78,26 @@ def build_production_processor() -> Callable[[bytes], bytes]:
 
     try:
         from paddleocr import PaddleOCR
-        from .temporary_ocr_pipeline import (
-            ArgosTranslationProvider,
-            PaddleOCRProvider,
-        )
-        from .temporary_ocr_providers import (
-            LaMaONNXInpaintingProvider,
-            PillowArabicLetteringProvider,
-            create_lama_session,
-        )
+        try:
+            from .temporary_ocr_pipeline import (
+                ArgosTranslationProvider,
+                PaddleOCRProvider,
+            )
+            from .temporary_ocr_providers import (
+                LaMaONNXInpaintingProvider,
+                PillowArabicLetteringProvider,
+                create_lama_session,
+            )
+        except ImportError:
+            from temporary_ocr_pipeline import (
+                ArgosTranslationProvider,
+                PaddleOCRProvider,
+            )
+            from temporary_ocr_providers import (
+                LaMaONNXInpaintingProvider,
+                PillowArabicLetteringProvider,
+                create_lama_session,
+            )
     except ImportError as exc:
         raise APIConfigurationError(
             "Optional OCR, translation, and inpainting dependencies are not installed."
