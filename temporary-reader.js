@@ -164,14 +164,18 @@
           pageStates.set(pageNumber, "loaded");
           succeeded = true;
           break;
-        } catch {
+        } catch (error) {
           if (objectUrl) {
             URL.revokeObjectURL(objectUrl);
             blobUrls.delete(objectUrl);
           }
           if (disposed) return;
           if (attempt + 1 < maxAttempts) {
-            await new Promise((resolve) => setTimeout(resolve, 900));
+            const retryDelay = Number(error && error.retryAfterMs);
+            await new Promise((resolve) => setTimeout(
+              resolve,
+              Number.isFinite(retryDelay) && retryDelay > 0 ? retryDelay : 900
+            ));
           }
         } finally {
           clearTimeout(timer);
