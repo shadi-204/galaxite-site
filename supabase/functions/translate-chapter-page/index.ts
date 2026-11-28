@@ -82,6 +82,42 @@ function asArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   ) as ArrayBuffer;
 }
 
+async function readRequestLimited(request: Request, limit: number): Promise<Uint8Array> {
+  const rawLength = request.headers.get("content-length");
+  if (rawLength !== null) {
+    const length = Number(rawLength);
+    if (!Number.isSafeInteger(length) || length < 1 || length > limit) {
+      throw new Error("request_size_rejected");
+    }
+  }
+  if (!request.body) throw new Error("request_body_missing");
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > limit) {
+        await reader.cancel();
+        throw new Error("request_size_rejected");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (!total) throw new Error("request_body_empty");
+  const result = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    result.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return result;
+}
+
 async function readLimited(response: Response, limit: number): Promise<Uint8Array> {
   const rawLength = response.headers.get("content-length");
   if (rawLength) {
@@ -165,14 +201,20 @@ Deno.serve(async (request: Request) => {
   if (!PUBLIC_KEY || request.headers.get("apikey") !== PUBLIC_KEY) {
     return json(401, "invalid_project_key", headers);
   }
-  const rawLength = request.headers.get("content-length");
-  const requestLength = rawLength === null ? NaN : Number(rawLength);
-  if (!Number.isSafeInteger(requestLength) || requestLength < 1 || requestLength > 2048) {
+  let requestBytes: Uint8Array;
+  try {
+    requestBytes = await readRequestLimited(request, 2048);
+  } catch {
     return json(413, "request_too_large", headers);
   }
 
   try {
-    const body = await request.json().catch(() => null);
+    let body: any;
+    try {
+      body = JSON.parse(new TextDecoder().decode(requestBytes));
+    } catch {
+      return json(400, "invalid_request_body", headers);
+    }
     const chapterId = typeof body?.chapterId === "string" ? body.chapterId : "";
     const pageNumber = Number(body?.pageNumber);
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(chapterId)) {
