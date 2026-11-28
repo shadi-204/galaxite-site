@@ -218,6 +218,12 @@ class BubblePopArabicLetteringProvider:
             raise ValueError("BubblePop min_text_overlap must be between 0 and 1.")
         if not isinstance(shrink_px, int) or not 0 <= shrink_px <= 12:
             raise ValueError("BubblePop shrink_px must be an integer from 0 to 12.")
+        try:
+            import numpy as np
+        except ImportError as exc:
+            raise ProviderConfigurationError(
+                "NumPy is required for BubblePop speech-bubble segmentation."
+            ) from exc
         inputs = session.get_inputs()
         if len(inputs) != 1:
             raise ProviderConfigurationError("BubblePop must expose exactly one input.")
