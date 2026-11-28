@@ -144,14 +144,18 @@ def make_handler(
         raise APIConfigurationError("API token must contain at least 32 characters.")
     if max_input_bytes < 1 or max_input_bytes > MAX_INPUT_BYTES:
         raise APIConfigurationError("Invalid request byte limit.")
-    if max_concurrent < 1 or max_concurrent > 4:
-        raise APIConfigurationError("Concurrency must be between 1 and 4.")
+    if max_concurrent != 1:
+        raise APIConfigurationError("This CPU worker is intentionally limited to one page at a time.")
 
     slots = threading.BoundedSemaphore(max_concurrent)
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "GalaxiteTemporaryOCR"
         sys_version = ""
+
+        def setup(self):
+            super().setup()
+            self.connection.settimeout(30)
 
         def log_message(self, format, *args):
             # Do not log request headers, image content, or potentially sensitive URLs.
@@ -216,10 +220,15 @@ def make_handler(
                 self._json(429, "worker_busy")
                 return
             try:
-                payload = self.rfile.read(length)
+                try:
+                    payload = self.rfile.read(length)
+                except OSError:
+                    self._json(408, "request_timeout")
+                    return
                 if len(payload) != length:
                     self._json(400, "incomplete_body")
                     return
+                self.connection.settimeout(None)
                 try:
                     result = processor(payload)
                 except PageProcessingError:
