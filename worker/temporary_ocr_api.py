@@ -33,26 +33,11 @@ class APIConfigurationError(RuntimeError):
     """The private OCR API is missing required server-side configuration."""
 
 
-class ExplicitLetteringBoxRequired:
-    """Prevent heuristic text placement until a bubble-inner-box detector exists."""
-
-    def __init__(self, provider):
-        self.provider = provider
-
-    def render(self, image_path, regions, output_path):
-        for region in regions:
-            box = region.get("lettering_box")
-            if not isinstance(box, (list, tuple)) or len(box) != 4:
-                raise PageProcessingError(
-                    "Speech-bubble layout is not verified for this text region."
-                )
-        self.provider.render(image_path, regions, output_path)
-
-
 def build_production_processor() -> Callable[[bytes], bytes]:
     """Load only explicitly installed local models; never download weights."""
     required = (
         "GALAXITE_LAMA_MODEL",
+        "GALAXITE_BUBBLE_MODEL",
         "GALAXITE_OCR_DET_MODEL_DIR",
         "GALAXITE_OCR_REC_MODEL_DIR",
         "GALAXITE_ARABIC_FONT",
@@ -64,6 +49,7 @@ def build_production_processor() -> Callable[[bytes], bytes]:
         )
 
     model_path = os.environ["GALAXITE_LAMA_MODEL"]
+    bubble_model_path = os.environ["GALAXITE_BUBBLE_MODEL"]
     det_dir = os.environ["GALAXITE_OCR_DET_MODEL_DIR"]
     rec_dir = os.environ["GALAXITE_OCR_REC_MODEL_DIR"]
     font_path = os.environ["GALAXITE_ARABIC_FONT"]
@@ -71,6 +57,8 @@ def build_production_processor() -> Callable[[bytes], bytes]:
 
     if not Path(model_path).is_file():
         raise APIConfigurationError("Configured LaMa model file does not exist.")
+    if not Path(bubble_model_path).is_file():
+        raise APIConfigurationError("Configured BubblePop model file does not exist.")
     if not Path(det_dir).is_dir() or not Path(rec_dir).is_dir():
         raise APIConfigurationError("Configured local PaddleOCR model directories are missing.")
     if not Path(font_path).is_file():
@@ -84,8 +72,10 @@ def build_production_processor() -> Callable[[bytes], bytes]:
                 PaddleOCRProvider,
             )
             from .temporary_ocr_providers import (
+                BubblePopArabicLetteringProvider,
                 LaMaONNXInpaintingProvider,
                 PillowArabicLetteringProvider,
+                create_bubble_session,
                 create_lama_session,
             )
         except ImportError:
@@ -94,8 +84,10 @@ def build_production_processor() -> Callable[[bytes], bytes]:
                 PaddleOCRProvider,
             )
             from temporary_ocr_providers import (
+                BubblePopArabicLetteringProvider,
                 LaMaONNXInpaintingProvider,
                 PillowArabicLetteringProvider,
+                create_bubble_session,
                 create_lama_session,
             )
     except ImportError as exc:
@@ -115,8 +107,9 @@ def build_production_processor() -> Callable[[bytes], bytes]:
     ocr = PaddleOCRProvider(engine)
     translator = ArgosTranslationProvider()
     inpainting = LaMaONNXInpaintingProvider(create_lama_session(model_path))
-    lettering = ExplicitLetteringBoxRequired(
-        PillowArabicLetteringProvider(font_path)
+    lettering = BubblePopArabicLetteringProvider(
+        create_bubble_session(bubble_model_path),
+        PillowArabicLetteringProvider(font_path),
     )
 
     def process(image_bytes: bytes) -> bytes:
