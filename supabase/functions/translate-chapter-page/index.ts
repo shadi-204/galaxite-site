@@ -1,5 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { assertR2Configured, deleteTranslatedPageFromR2, readTranslatedPageFromR2, writeTranslatedPageToR2 } from "../_shared/r2-translated-pages.ts";
+import { assertR2Configured, deleteTranslatedPageFromR2, getTranslatedPageMetadata, getTranslatedPageReadUrl, writeTranslatedPageToR2 } from "../_shared/r2-translated-pages.ts";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 
 function namedKey(raw: string | undefined, fallback: string): string {
@@ -57,6 +57,12 @@ function json(status: number, code: string, headers: Headers): Response {
   const responseHeaders = new Headers(headers);
   responseHeaders.set("Content-Type", "application/json; charset=utf-8");
   return new Response(JSON.stringify({ error: code }), { status, headers: responseHeaders });
+}
+
+function jsonData(status: number, data: Record<string, unknown>, headers: Headers): Response {
+  const responseHeaders = new Headers(headers);
+  responseHeaders.set("Content-Type", "application/json; charset=utf-8");
+  return new Response(JSON.stringify(data), { status, headers: responseHeaders });
 }
 
 async function hashClientIp(ip: string, secret: string): Promise<string> {
@@ -331,18 +337,23 @@ Deno.serve(async (request: Request) => {
           await invalidateCachedEntry();
           throw new Error("translation_cache_metadata_missing");
         }
-        const cachedBytes = await readTranslatedPageFromR2(claim.object_key);
-        if (!cachedBytes) {
+        const objectMetadata = await getTranslatedPageMetadata(claim.object_key);
+        if (!objectMetadata) {
           await invalidateCachedEntry();
           throw new Error("translation_cache_object_missing");
         }
-        if (cachedBytes.byteLength !== Number(metadata.byte_size) || await sha256Hex(cachedBytes) !== metadata.sha256) {
+        if (
+          objectMetadata.contentType !== metadata.content_type ||
+          objectMetadata.contentLength !== Number(metadata.byte_size) ||
+          objectMetadata.sha256 !== metadata.sha256
+        ) {
           await invalidateCachedEntry();
           try { await deleteTranslatedPageFromR2(claim.object_key); } catch { /* A later cache cleanup can remove it. */ }
           throw new Error("translation_cache_object_invalid");
         }
+        const imageUrl = await getTranslatedPageReadUrl(claim.object_key, 300);
         await databaseRequest("rpc/touch_site_translated_page", { method: "POST", body: JSON.stringify({ p_chapter_id: chapterId, p_page_number: pageNumber }) });
-        return imageResponse(cachedBytes, headers);
+        return jsonData(200, { imageUrl }, headers);
       }
       const retryHeaders = new Headers(headers);
       retryHeaders.set('Retry-After', '4');
@@ -468,7 +479,8 @@ Deno.serve(async (request: Request) => {
     if (completed !== true) throw new Error("translation_cache_lease_completion_failed");
     activeLease = null;
     uploadedObjectKey = null;
-    return imageResponse(outputBytes, headers);
+    const imageUrl = await getTranslatedPageReadUrl(objectKey, 300);
+    return jsonData(200, { imageUrl }, headers);
   } catch (error) {
     await releaseActiveLease();
     if (uploadedObjectKey) {
