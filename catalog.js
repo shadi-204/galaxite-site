@@ -418,7 +418,7 @@
       throw new Error("invalid_page_number");
     }
 
-    const endpoint = config.url.replace(/\\/+$/, "") + "/functions/v1/translate-chapter-page";
+    const endpoint = config.url.replace(new RegExp("/+$"), "") + "/functions/v1/translate-chapter-page";
     const response = await fetch(endpoint, {
       method: "POST",
       mode: "cors",
