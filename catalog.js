@@ -448,7 +448,14 @@
       },
       body: JSON.stringify({ chapterId, pageNumber: number }),
     });
-    if (!response.ok) throw new Error("translation_page_unavailable");
+    if (!response.ok) {
+      const error = new Error("translation_page_unavailable");
+      const retryAfterSeconds = Number(response.headers.get("Retry-After"));
+      error.retryAfterMs = Number.isFinite(retryAfterSeconds)
+        ? Math.max(0, Math.min(15000, retryAfterSeconds * 1000))
+        : 0;
+      throw error;
+    }
 
     const blob = await response.blob();
     if (blob.type.toLowerCase().split(";")[0].trim() !== "image/webp" ||
