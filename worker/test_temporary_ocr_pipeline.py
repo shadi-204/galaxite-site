@@ -83,16 +83,18 @@ class TemporaryPipelineTests(unittest.TestCase):
                 )
             self.assertEqual(list(Path(root).iterdir()), [])
 
-    def test_page_without_text_is_returned_unchanged(self):
+    def test_no_detected_regions_fails_closed_and_cleans_temp_files(self):
         class EmptyOCR:
             def extract(self, image_path):
                 return []
-        original = image_bytes("purple")
-        result = process_page_ephemerally(
-            original, ocr=EmptyOCR(), translator=FakeTranslator(),
-            inpainting=FakeInpainting(), lettering=FakeLettering(),
-        )
-        self.assertEqual(result, original)
+        with tempfile.TemporaryDirectory() as root:
+            providers = self.providers()
+            providers["ocr"] = EmptyOCR()
+            with self.assertRaises(PageProcessingError):
+                process_page_ephemerally(
+                    image_bytes(), temp_root=Path(root), **providers
+                )
+            self.assertEqual(list(Path(root).iterdir()), [])
 
     def test_source_script_detection_for_korean_and_english(self):
         self.assertEqual(detect_source_language("안녕하세요"), "ko")
