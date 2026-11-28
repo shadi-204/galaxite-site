@@ -305,8 +305,14 @@ Deno.serve(async (request: Request) => {
         // Private Storage assets are read only by this trusted server gateway.
         // The original object is never sent directly to the browser.
         const objectPath = encodeStorageObjectPath(String(page.storage_path));
-        const storageUrl = SUPABASE_URL.replace(/\\/+$/, "") +
-          "/storage/v1/object/authenticated/galaxite-chapters/" + objectPath;
+        const storageBase = new URL(SUPABASE_URL);
+        if (storageBase.protocol !== "https:" || storageBase.username || storageBase.password) {
+          throw new Error("storage_base_invalid");
+        }
+        const storageUrl = new URL(
+          "/storage/v1/object/authenticated/galaxite-chapters/" + objectPath,
+          storageBase,
+        ).toString();
         const storageHeaders = new Headers({
           "Accept": "image/webp,image/png,image/jpeg",
           "apikey": SERVICE_KEY,
