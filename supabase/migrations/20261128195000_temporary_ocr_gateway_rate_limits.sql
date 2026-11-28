@@ -1,5 +1,5 @@
 -- Rate-limit the public temporary OCR gateway across Edge Function isolates.
--- Only a SHA-256 digest of the client IP is stored; no raw IP or page data is persisted.
+-- Only a keyed HMAC-SHA-256 digest of the client IP is stored; no raw IP or page data is persisted.
 
 create table if not exists public.site_ocr_request_limits (
   ip_hash text primary key
@@ -44,11 +44,11 @@ begin
   on conflict (ip_hash) do update
     set window_started_at = case
           when current_limit.window_started_at = excluded.window_started_at
-            then public.site_ocr_request_limits.window_started_at
+            then current_limit.window_started_at
           else excluded.window_started_at
         end,
         request_count = case
-          when public.site_ocr_request_limits.window_started_at = excluded.window_started_at
+          when current_limit.window_started_at = excluded.window_started_at
             then current_limit.request_count + 1
           else 1
         end,
