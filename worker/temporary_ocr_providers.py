@@ -251,7 +251,11 @@ class PillowArabicLetteringProvider:
                     str(self.font_path), size,
                     layout_engine=ImageFont.Layout.RAQM,
                 )
-                lines = self._wrap(text, font, inner_width)
+                try:
+                    lines = self._wrap(text, font, inner_width)
+                except ValueError:
+                    # A word may fit at a smaller font size; keep searching.
+                    continue
                 line_height = max(font.getbbox(line, direction="rtl")[3] -
                                   font.getbbox(line, direction="rtl")[1] for line in lines)
                 spacing = max(1, size // 5)
