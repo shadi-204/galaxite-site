@@ -400,9 +400,9 @@
     if (!numbers.length && db.functions?.invoke) {
       for (let attempt = 0; attempt < 8; attempt += 1) {
         const result = await db.functions.invoke("refresh-chapter-images", {
-          body: { chapterId: String(resolvedChapterId) }
+          body: { chapterId: String(resolvedChapterId), metadataOnly: true }
         });
-        if (!result.error && Array.isArray(result.data?.urls) && result.data.urls.length) break;
+        if (!result.error && Array.isArray(result.data?.pageNumbers) && result.data.pageNumbers.length) break;
         if (!result.error && result.data?.pending && attempt < 7) {
           await new Promise((resolve) => setTimeout(resolve, 900));
           continue;
