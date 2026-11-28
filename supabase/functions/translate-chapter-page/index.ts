@@ -316,10 +316,29 @@ Deno.serve(async (request: Request) => {
         const metadataRows = await databaseRequest(
           "site_translated_pages?select=content_type,byte_size,sha256&chapter_id=eq." + encodeURIComponent(chapterId) + "&page_number=eq." + pageNumber + "&status=eq.ready&pipeline_version=eq." + encodeURIComponent(PIPELINE_VERSION) + "&limit=1"
         );
+        const invalidateCachedEntry = async () => {
+          await databaseRequest("rpc/invalidate_site_translated_page", {
+            method: "POST",
+            body: JSON.stringify({
+              p_chapter_id: chapterId,
+              p_page_number: pageNumber,
+              p_pipeline_version: PIPELINE_VERSION,
+            }),
+          });
+        };
         const metadata = Array.isArray(metadataRows) ? metadataRows[0] : null;
-        if (!metadata || metadata.content_type !== "image/webp") throw new Error("translation_cache_metadata_missing");
+        if (!metadata || metadata.content_type !== "image/webp") {
+          await invalidateCachedEntry();
+          throw new Error("translation_cache_metadata_missing");
+        }
         const cachedBytes = await readTranslatedPageFromR2(claim.object_key);
-        if (!cachedBytes || cachedBytes.byteLength !== Number(metadata.byte_size) || await sha256Hex(cachedBytes) !== metadata.sha256) {
+        if (!cachedBytes) {
+          await invalidateCachedEntry();
+          throw new Error("translation_cache_object_missing");
+        }
+        if (cachedBytes.byteLength !== Number(metadata.byte_size) || await sha256Hex(cachedBytes) !== metadata.sha256) {
+          await invalidateCachedEntry();
+          try { await deleteTranslatedPageFromR2(claim.object_key); } catch { /* A later cache cleanup can remove it. */ }
           throw new Error("translation_cache_object_invalid");
         }
         await databaseRequest("rpc/touch_site_translated_page", { method: "POST", body: JSON.stringify({ p_chapter_id: chapterId, p_page_number: pageNumber }) });
@@ -436,7 +455,9 @@ Deno.serve(async (request: Request) => {
     } finally {
       clearTimeout(workerTimeout);
     }
-    const objectKey = 'translated/v1/' + chapterId + '/page-' + pageNumber + '/' + PIPELINE_VERSION + '.webp';
+    // Each lease gets a unique object key so an expired worker cannot overwrite
+    // or delete the newer worker's object if its lease is reclaimed.
+    const objectKey = 'translated/v1/' + chapterId + '/page-' + pageNumber + '/' + PIPELINE_VERSION + '-' + activeLease.token + '.webp';
     const outputSha256 = await sha256Hex(outputBytes);
     await writeTranslatedPageToR2(objectKey, outputBytes, outputSha256);
     uploadedObjectKey = objectKey;
