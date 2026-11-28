@@ -360,8 +360,92 @@
     }
   }
 
+  async function getChapterPageNumbers(workId, chapterNumber, chapterId = null) {
+    const db = await getClient();
+    if (!db) throw new Error("catalog_unavailable");
+
+    let resolvedChapterId = chapterId;
+    if (!resolvedChapterId) {
+      const { data: chapter, error } = await db.from("site_chapters")
+        .select("id,is_published")
+        .eq("work_id", String(workId))
+        .eq("chapter_number", Number(chapterNumber))
+        .maybeSingle();
+      if (error || !chapter?.is_published) throw new Error("published_chapter_not_found");
+      resolvedChapterId = chapter.id;
+    }
+
+    const readNumbers = async () => {
+      const { data, error } = await db.from("site_chapter_pages")
+        .select("page_number")
+        .eq("chapter_id", String(resolvedChapterId))
+        .order("page_number", { ascending: true });
+      if (error) throw new Error("chapter_pages_unavailable");
+      return (Array.isArray(data) ? data : [])
+        .map((row) => Number(row.page_number))
+        .filter((number) => Number.isSafeInteger(number) && number >= 1 && number <= 200)
+        .sort((a, b) => a - b);
+    };
+
+    let numbers = await readNumbers();
+    // Some chapters are populated lazily by the existing importer. Trigger that
+    // refresh without returning or caching source image URLs in the reader.
+    if (!numbers.length && db.functions?.invoke) {
+      for (let attempt = 0; attempt < 8; attempt += 1) {
+        const result = await db.functions.invoke("refresh-chapter-images", {
+          body: { chapterId: String(resolvedChapterId) }
+        });
+        if (!result.error && Array.isArray(result.data?.urls) && result.data.urls.length) break;
+        if (!result.error && result.data?.pending && attempt < 7) {
+          await new Promise((resolve) => setTimeout(resolve, 900));
+          continue;
+        }
+        break;
+      }
+      numbers = await readNumbers();
+    }
+
+    if (!numbers.length) throw new Error("chapter_pages_not_found");
+    return [...new Set(numbers)];
+  }
+
+  async function getTranslatedChapterPage(chapterId, pageNumber, signal) {
+    const config = window.AUTH_CONFIG?.supabase;
+    if (!config?.url || !config?.anonKey) throw new Error("translation_not_configured");
+    if (typeof chapterId !== "string" || !chapterId) throw new Error("chapter_id_missing");
+    const number = Number(pageNumber);
+    if (!Number.isSafeInteger(number) || number < 1 || number > 200) {
+      throw new Error("invalid_page_number");
+    }
+
+    const endpoint = config.url.replace(/\\/+$/, "") + "/functions/v1/translate-chapter-page";
+    const response = await fetch(endpoint, {
+      method: "POST",
+      mode: "cors",
+      credentials: "omit",
+      cache: "no-store",
+      referrerPolicy: "no-referrer",
+      signal,
+      headers: {
+        "apikey": config.anonKey,
+        "Content-Type": "application/json",
+        "Accept": "image/webp",
+      },
+      body: JSON.stringify({ chapterId, pageNumber: number }),
+    });
+    if (!response.ok) throw new Error("translation_page_unavailable");
+
+    const blob = await response.blob();
+    if (blob.type.toLowerCase().split(";")[0].trim() !== "image/webp" ||
+        blob.size < 1 || blob.size > 24 * 1024 * 1024) {
+      throw new Error("translation_response_invalid");
+    }
+    return blob;
+  }
+
   window.GALAXITE_DB_CATALOG = {
     refresh, getLatestChapters, getWorkLatestChapters, getChapterPages,
+    getChapterPageNumbers, getTranslatedChapterPage,
     getCachedWorkChapters, getWorkChapters, refreshWorkChapters
   };
 
