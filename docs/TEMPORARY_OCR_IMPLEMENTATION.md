@@ -71,3 +71,13 @@ English text. The model packages are separate downloads and are not installed by
 the lightweight test workflow. If either package is missing, processing fails
 closed. This is a practical baseline, not a claim of professional translation
 quality.
+
+
+## Additional fail-closed checks
+
+The page processor now rejects non-finite/out-of-range OCR confidence, polygons
+outside the source page coordinate system, malformed polygons, and excessive
+region counts. It checks intermediate/output file sizes before loading the bytes
+into memory. Pages without confirmed OCR regions remain an error rather than
+being passed through unchanged, because that could expose untranslated source
+lettering to the Arabic-only reader.
