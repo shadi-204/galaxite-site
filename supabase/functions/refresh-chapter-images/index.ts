@@ -52,7 +52,7 @@ Deno.serve(async (req: Request) => {
   if (req.headers.get("apikey") !== PUBLISHABLE_KEY) return json({ error: "Invalid project key." }, 401);
 
   try {
-    const { chapterId } = await req.json();
+    const { chapterId, metadataOnly = false } = await req.json();
     if (typeof chapterId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(chapterId)) {
       return json({ error: "Invalid chapter ID." }, 400);
     }
@@ -85,6 +85,12 @@ Deno.serve(async (req: Request) => {
     if (pagesError) throw pagesError;
 
     if (existing?.length) {
+      if (metadataOnly === true) {
+        const pageNumbers = existing
+          .map((page) => Number(page.page_number))
+          .sort((a, b) => a - b);
+        return json({ pageNumbers, cached: true });
+      }
       const urls: string[] = [];
       for (const page of existing) {
         if (page.image_url) urls.push(page.image_url);
@@ -149,6 +155,9 @@ Deno.serve(async (req: Request) => {
     const { error: insertError } = await db.from("site_chapter_pages").upsert(rows, { onConflict: "chapter_id,page_number" });
     if (insertError) throw insertError;
 
+    if (metadataOnly === true) {
+      return json({ pageNumbers: rows.map((row) => row.page_number), cached: false });
+    }
     return json({ urls, cached: false });
   } catch (error) {
     console.error("refresh-chapter-images failed:", error);
