@@ -247,7 +247,7 @@
         if ("IntersectionObserver" in window) {
           observer = new IntersectionObserver((entries) => {
             entries.forEach((entry) => {
-              if (!entry.isIntersecting) return;
+              if (!entry.isIntersecting || disposed || !observer) return;
               observer.unobserve(entry.target);
               enqueuePage(Number(entry.target.dataset.pageNumber), false);
             });
