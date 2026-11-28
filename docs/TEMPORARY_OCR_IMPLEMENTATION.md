@@ -48,7 +48,7 @@ Mode A is selected: process pages on demand and return translated images to the 
 - Temporary files are deleted after each page/job and stale temporary files are cleaned after worker restart.
 - OCR regions retain original-page coordinates and confidence.
 - Low-confidence OCR, failed translation, failed inpainting, or text overflow never auto-publishes or silently damages the page.
-- Reader can switch between original and translated views.
+- The normal reader exposes translated Arabic pages only; there is no original/translated toggle.
 - Existing reader behavior remains unchanged when translated mode is not enabled.
 
 ## Current implementation status
