@@ -27,19 +27,19 @@ Mode A is selected: process pages on demand and return translated images to the 
 
 ## Reader UX
 
-- Keep original mode as the default and add an explicit translated/original toggle.
-- Show per-page processing state and a retry action.
-- Preserve page order and reader navigation.
-- Show a clear fallback when a page fails; never silently omit it.
-- Do not claim a chapter is fully translated until every page has a successful result.
-- Keep original page accessible when the user switches back.
+- Arabic translated pages are the reader's default and only normal reading view; do not show source-language pages first and do not require a Translate button or mode switch.
+- When a reader opens a chapter, start translated-page processing automatically for the pages being loaded (and continue progressively as the reader scrolls).
+- While a page is processing, show a clear Arabic loading state/placeholder in its place. Never flash or briefly reveal the English/Korean source page as the normal fallback.
+- If a page fails, show a clear Arabic error state with an automatic bounded retry; do not silently show the untranslated source page as if it were translated.
+- Preserve page order and reader navigation, and do not claim a chapter is fully translated until every page has a successful result.
+- Keep source images available only to the processing pipeline and authorized troubleshooting/review paths, not as the reader's default display.
 
 ## Initial implementation milestones
 
 1. Add a server-side processing API and a private worker boundary.
 2. Benchmark OCR on the existing 88-page sample using PaddleOCR PP-OCRv5 Korean (Korean + English); Tesseract output must not be used for automatic lettering.
 3. Add provider interfaces for translation, inpainting, and Arabic rendering. No provider key or model weight belongs in Git.
-4. Add temporary page response and reader toggle.
+4. Integrate automatic translated-page loading into the existing reader; no Translate button or original/translated toggle in the normal reader UX.
 5. Add tests for numeric page order, coordinate preservation, low-confidence handling, cleanup on exceptions, no persistent image upload, and reader fallback.
 
 ## Acceptance criteria
