@@ -9,7 +9,8 @@ import sys
 from types import ModuleType
 
 from temporary_ocr_pipeline import (
-    ArgosTranslationProvider, PageProcessingError, detect_source_language, process_page_ephemerally,
+    ArgosTranslationProvider, PaddleOCRProvider, PageProcessingError,
+    detect_source_language, process_page_ephemerally,
 )
 
 
@@ -173,6 +174,45 @@ class TemporaryPipelineTests(unittest.TestCase):
     def test_invalid_image_is_rejected(self):
         with self.assertRaises(PageProcessingError):
             process_page_ephemerally(b"not an image", **self.providers())
+
+    def test_paddle_adapter_normalizes_realistic_paddle_3_result_shape(self):
+        class FakePrediction:
+            json = {
+                "res": {
+                    "rec_texts": ["Hello"],
+                    "rec_scores": [0.96],
+                    "rec_polys": [[[1, 1], [20, 1], [20, 10], [1, 10]]],
+                }
+            }
+
+        class FakeEngine:
+            def predict(self, *, input):
+                self.input = input
+                return [FakePrediction()]
+
+        with tempfile.TemporaryDirectory() as root:
+            image_path = Path(root) / "page.webp"
+            image_path.write_bytes(image_bytes())
+            engine = FakeEngine()
+            regions = PaddleOCRProvider(engine).extract(image_path)
+
+        self.assertEqual(engine.input, str(image_path))
+        self.assertEqual(len(regions), 1)
+        self.assertEqual(regions[0]["text"], "Hello")
+        self.assertEqual(regions[0]["confidence"], 0.96)
+        self.assertEqual(regions[0]["polygon"], [
+            [1, 1], [20, 1], [20, 10], [1, 10]
+        ])
+
+    def test_paddle_adapter_returns_empty_list_when_engine_has_no_predictions(self):
+        class EmptyEngine:
+            def predict(self, *, input):
+                return []
+
+        with tempfile.TemporaryDirectory() as root:
+            image_path = Path(root) / "page.webp"
+            image_path.write_bytes(image_bytes())
+            self.assertEqual(PaddleOCRProvider(EmptyEngine()).extract(image_path), [])
 
 
 if __name__ == "__main__":
