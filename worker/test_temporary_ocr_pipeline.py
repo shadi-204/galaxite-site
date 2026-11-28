@@ -6,7 +6,9 @@ from unittest.mock import patch
 from PIL import Image
 import io
 
-from temporary_ocr_pipeline import PageProcessingError, process_page_ephemerally
+from temporary_ocr_pipeline import (
+    PageProcessingError, detect_source_language, process_page_ephemerally,
+)
 
 
 def image_bytes(color="white"):
@@ -80,6 +82,22 @@ class TemporaryPipelineTests(unittest.TestCase):
                     image_bytes(), temp_root=Path(root), **providers
                 )
             self.assertEqual(list(Path(root).iterdir()), [])
+
+    def test_page_without_text_is_returned_unchanged(self):
+        class EmptyOCR:
+            def extract(self, image_path):
+                return []
+        original = image_bytes("purple")
+        result = process_page_ephemerally(
+            original, ocr=EmptyOCR(), translator=FakeTranslator(),
+            inpainting=FakeInpainting(), lettering=FakeLettering(),
+        )
+        self.assertEqual(result, original)
+
+    def test_source_script_detection_for_korean_and_english(self):
+        self.assertEqual(detect_source_language("안녕하세요"), "ko")
+        self.assertEqual(detect_source_language("Hello there"), "en")
+        self.assertIsNone(detect_source_language("!!!"))
 
     def test_invalid_image_is_rejected(self):
         with self.assertRaises(PageProcessingError):
