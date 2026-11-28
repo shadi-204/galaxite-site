@@ -89,6 +89,19 @@ jobs:
           assert len(bubble.get_inputs()) == 1, "Unexpected BubblePop input contract"
           assert len(bubble.get_outputs()) >= 1, "BubblePop output is missing"
 
+          lama_inputs = {item.name: item for item in lama.get_inputs()}
+          lama_result = lama.run(None, {
+              lama_inputs["image"].name: np.zeros((1, 3, 512, 512), dtype=np.float32),
+              lama_inputs["mask"].name: np.zeros((1, 1, 512, 512), dtype=np.float32),
+          })[0]
+          assert tuple(lama_result.shape) == (1, 3, 512, 512), "LaMa CPU inference shape mismatch"
+
+          bubble_input = bubble.get_inputs()[0]
+          bubble_result = bubble.run(None, {
+              bubble_input.name: np.zeros((1, 1024, 768, 1), dtype=np.float16),
+          })[0]
+          assert tuple(bubble_result.shape) == (1, 1024, 768, 3), "BubblePop CPU inference shape mismatch"
+
           translator = ArgosTranslationProvider()
           en_ar = translator.translate(
               "Hello world",
