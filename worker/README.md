@@ -102,7 +102,7 @@ as a successful Arabic result.
 - `BubblePopArabicLetteringProvider` uses the small Apache-2.0 BubblePop ONNX model to match OCR regions to segmented speech-bubble interiors, derive a safe inner rectangle, and combine multiple OCR lines into one Arabic block. Unmatched text fails closed.
 - `PillowArabicLetteringProvider` uses Pillow's RAQM engine for Arabic shaping and right-to-left layout. It requires an explicit Arabic font path and refuses to render if RAQM is unavailable or the text cannot fit.
 
-The selected model candidate is `sapienkit/LaMa-ONNX` (`lama_fp32.onnx`), whose model card documents the image/mask tensor contract and Apache-2.0 license. The model is about 208 MB and is **not** downloaded by the app, CI, or this repository. Download it manually to a private worker model directory only when you are ready to test:
+The selected model candidate is `sapienkit/LaMa-ONNX` (`lama_fp32.onnx`), whose model card documents the image/mask tensor contract and Apache-2.0 license. The model is about 208 MB and is not stored by the app, repository, or production worker. The isolated real-model smoke workflow downloads it temporarily and removes it when the job ends. Download it manually to a private worker model directory only when you are ready to test:
 
 ```bash
 mkdir -p /opt/galaxite/models
@@ -120,7 +120,7 @@ fc-match -f '%{file}\n' 'Noto Sans Arabic' | head -n 1
 
 Pass the verified model path to `create_lama_session(...)`, then pass the session to `LaMaONNXInpaintingProvider`. Pass the resolved Arabic font file to `PillowArabicLetteringProvider`. Do not commit the model or font files. The model card identifies the LaMa/ONNX model as Apache-2.0 and requests Places2 attribution; preserve the license/attribution notice when distributing the model.
 
-**Bubble layout:** the temporary OCR API now expects a local BubblePop ONNX model (`GALAXITE_BUBBLE_MODEL`) to match OCR polygons to speech-bubble interiors and derive safe lettering boxes. Regions that do not match a bubble fail closed; the old expanded-OCR-box heuristic is not used by the production API. BubblePop weights are not downloaded or committed. The model still needs visual QA on real Galaxite pages, especially transparent bubbles, long tails, and sound effects. Never publish these results automatically.
+**Bubble layout:** the temporary OCR API now expects a local BubblePop ONNX model (`GALAXITE_BUBBLE_MODEL`) to match OCR polygons to speech-bubble interiors and derive safe lettering boxes. Regions that do not match a bubble fail closed; the old expanded-OCR-box heuristic is not used by the production API. BubblePop weights are not stored or committed; the isolated smoke workflow downloads them temporarily and removes them after testing. The model still needs visual QA on real Galaxite pages, especially transparent bubbles, long tails, and sound effects. Never publish these results automatically.
 
 
 ## Safety and failure handling
@@ -145,9 +145,18 @@ The optional `ArgosTranslationProvider` requires Argos and an installed language
 pair on the worker. The `PaddleOCRProvider` wraps an already initialized PaddleOCR
 3.x engine. A separate private byte-only HTTP service now wires PaddleOCR, Argos,
 LaMa, BubblePop, and Arabic lettering when all local model files and fonts are
-configured. A Supabase gateway also exists in the development branch, but neither
-service is deployed, no model weights have been downloaded, and no real manga
-page has passed visual QA. Do not connect this module to the public reader yet.
+configured. A Supabase gateway and Arabic-only reader integration also exist on the
+development branch, but neither service is deployed and no real licensed manga
+page has passed visual QA. A real-weight synthetic-page integration smoke test
+passed in [GitHub Actions run 46196972207](https://github.com/shadi-204/galaxite-site/actions/runs/46196972207):
+PaddleOCR, Argos KO→EN→AR, LaMa, BubblePop, and Arabic RAQM lettering completed
+one synthetic page. Its temporary model files and images were removed at job
+end; nothing was committed or uploaded as an artifact. This does not establish
+visual quality on real pages or full-chapter throughput.
+
+The OCR container recipe and deployment prerequisites are documented in
+[DEPLOYMENT_OCR.md](DEPLOYMENT_OCR.md). Do not connect this module to the public
+reader until a private worker is deployed and a licensed real-page test passes.
 
 Run its lightweight tests (Pillow, NumPy, and headless OpenCV; no model download):
 
