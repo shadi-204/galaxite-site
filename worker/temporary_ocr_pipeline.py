@@ -18,6 +18,17 @@ MAX_OUTPUT_BYTES = 24 * 1024 * 1024
 MIN_CONFIDENCE = 0.75
 
 
+def detect_source_language(text: str) -> str | None:
+    """Identify Korean or English script locally, without external services."""
+    import re
+
+    if re.search(r"[\\uac00-\\ud7af]", text):
+        return "ko"
+    if re.search(r"[A-Za-z]", text):
+        return "en"
+    return None
+
+
 class PageProcessingError(RuntimeError):
     """A page could not be safely translated; callers must show an Arabic error."""
 
@@ -93,8 +104,10 @@ def process_page_ephemerally(
             regions = ocr.extract(source_path)
         except Exception as exc:
             raise PageProcessingError("OCR stage failed.") from exc
+        # Covers, art-only panels, and quiet transitions are valid pages.
+        # Preserve them byte-for-byte instead of treating them as OCR failures.
         if not regions:
-            raise PageProcessingError("No readable text regions; manual review required.")
+            return image_bytes
 
         translated: list[dict[str, Any]] = []
         for region in regions:
@@ -104,9 +117,12 @@ def process_page_ephemerally(
                 polygon = region.get("polygon")
                 if not text or confidence < min_confidence or not isinstance(polygon, list) or len(polygon) < 3:
                     raise PageProcessingError("OCR confidence or coordinates require review.")
+                detected_language = source_language or detect_source_language(text)
+                if not detected_language:
+                    raise PageProcessingError("Could not identify the source language safely.")
                 arabic = translator.translate(
                     text,
-                    source_language=source_language,
+                    source_language=detected_language,
                     target_language="ar",
                 ).strip()
                 if not arabic:
@@ -159,7 +175,23 @@ class ArgosTranslationProvider:
             raise PageProcessingError("Argos Translate is not installed.") from exc
         if not source_language:
             raise PageProcessingError("Source language must be identified before translation.")
-        translated = argostranslate.translate.translate(text, source_language, target_language)
-        if not translated:
-            raise PageProcessingError("No installed Argos language pair is available.")
-        return translated
+        get_translation = argostranslate.translate.get_translation_from_codes
+        direct = get_translation(source_language, target_language)
+        if direct is not None:
+            translated = direct.translate(text)
+            if translated:
+                return translated
+
+        # A direct KO->AR model may not be installed. Use KO->EN->AR only
+        # when both offline language pairs are present.
+        if source_language == "ko" and target_language == "ar":
+            ko_en = get_translation("ko", "en")
+            en_ar = get_translation("en", "ar")
+            if ko_en is not None and en_ar is not None:
+                intermediate = ko_en.translate(text)
+                translated = en_ar.translate(intermediate) if intermediate else ""
+                if translated:
+                    return translated
+        raise PageProcessingError(
+            f"No installed Argos translation route from {source_language} to {target_language}."
+        )
