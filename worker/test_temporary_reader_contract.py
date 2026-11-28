@@ -44,6 +44,28 @@ class TemporaryReaderContractTests(unittest.TestCase):
         self.assertIn("لم نعرض الصفحة الأصلية", reader)
         self.assertIn("140000", reader)
 
+    def test_gateway_uses_persistent_r2_cache_with_integrity_checks(self):
+        gateway = self.read("supabase/functions/translate-chapter-page/index.ts")
+        adapter = self.read("supabase/functions/_shared/r2-translated-pages.ts")
+        self.assertIn("assertR2Configured()", gateway)
+        self.assertIn("claim_site_translated_page", gateway)
+        self.assertIn("readTranslatedPageFromR2", gateway)
+        self.assertIn("writeTranslatedPageToR2", gateway)
+        self.assertIn("invalidate_site_translated_page", gateway)
+        self.assertIn("await sha256Hex(cachedBytes)", gateway)
+        self.assertIn("activeLease.token", gateway)
+        self.assertIn("redirect: \"manual\"", adapter)
+        self.assertIn("MAX_TRANSLATED_PAGE_BYTES", adapter)
+        self.assertNotIn("public-read", adapter.lower())
+
+    def test_cache_migration_covers_invalidation_and_service_role_only(self):
+        migration = self.read("supabase/migrations/20261129010000_persistent_translated_page_cache.sql")
+        workflow = self.read(".github/workflows/temporary-ocr-tests.yml")
+        self.assertIn("invalidate_site_translated_page", migration)
+        self.assertIn("to service_role", migration)
+        self.assertIn("invalidate_site_translated_page", workflow)
+        self.assertIn("invalidated cache could not be regenerated", workflow)
+
     def test_page_discovery_rejects_missing_or_nonsequential_pages(self):
         catalog = self.read("catalog.js")
         self.assertIn('throw new Error("chapter_page_order_invalid")', catalog)
