@@ -444,7 +444,7 @@
       headers: {
         "apikey": config.anonKey,
         "Content-Type": "application/json",
-        "Accept": "image/webp",
+        "Accept": "application/json",
       },
       body: JSON.stringify({ chapterId, pageNumber: number }),
     });
@@ -471,10 +471,12 @@
     }
     if (
       signedUrl.protocol !== "https:" ||
-      !signedUrl.hostname.endsWith(".r2.cloudflarestorage.com") ||
+      !(/^[a-f0-9]{32}\\.r2\\.cloudflarestorage\\.com$/i).test(signedUrl.hostname) ||
       signedUrl.username || signedUrl.password || signedUrl.port || signedUrl.hash ||
-      !signedUrl.pathname.includes("/translated/v1/") ||
-      !signedUrl.searchParams.has("X-Amz-Signature")
+      !/^\/[a-z0-9][a-z0-9-]{1,61}[a-z0-9]\/translated\/v1\//.test(signedUrl.pathname) ||
+      !signedUrl.searchParams.has("X-Amz-Signature") ||
+      !signedUrl.searchParams.has("X-Amz-Credential") ||
+      signedUrl.searchParams.get("X-Amz-Expires") !== "300"
     ) throw new Error("translation_url_invalid");
 
     const imageResponse = await fetch(signedUrl.toString(), {
