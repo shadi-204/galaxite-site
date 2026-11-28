@@ -1,0 +1,2 @@
+# Optional offline translation runtime; install language models separately.
+argostranslate>=1.9,<2
