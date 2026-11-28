@@ -250,7 +250,7 @@ Deno.serve(async (request: Request) => {
     }
 
     const workerController = new AbortController();
-    const workerTimeout = setTimeout(() => workerController.abort(), 120_000);
+    const workerTimeout = setTimeout(() => workerController.abort(), 115_000);
     let outputBytes: Uint8Array;
     try {
       const workerResponse = await fetch(endpoint, {
