@@ -3,4 +3,4 @@
 numpy>=1.26,<3
 onnxruntime>=1.18,<2
 Pillow>=10,<13
-opencv-python-headless>=4.8,<5\n
+opencv-python-headless>=4.8,<5
