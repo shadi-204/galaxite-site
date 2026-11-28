@@ -53,4 +53,10 @@ Mode A is selected: process pages on demand and return translated images to the 
 
 ## Current implementation status
 
-This document records the approved Mode A scope. It is not evidence that the processing API, translation provider, inpainting provider, or reader integration has been implemented or deployed.
+- The approved scope and Arabic-only reader behavior are documented.
+- A first worker-side foundation now exists in `worker/temporary_ocr_pipeline.py`: it validates one image payload, preserves OCR polygons/confidence, requires translation, inpainting, and lettering providers, rejects low-confidence/empty stages, and removes intermediate files through a temporary-directory context.
+- Lightweight unit tests and a dedicated GitHub Actions test workflow were added. Their result must be checked in Actions before calling the tests verified.
+- The PaddleOCR adapter and optional Argos adapter are present, but the production inpainting and Arabic lettering providers are not implemented or configured.
+- There is no authenticated chapter-processing API, no trusted page-URL resolver for this pipeline, and no reader integration yet. The existing reader still displays its current source-page flow.
+- No 88-page sample archive or page images are present in the repository tree, so an actual OCR benchmark cannot be run from repository contents.
+- This is not deployed and must not be described as a working automatic translator. Continue only on `feature/temporary-ocr-reader`; do not merge or publish without explicit approval.
