@@ -14,9 +14,9 @@ from temporary_ocr_pipeline import (
 )
 
 
-def image_bytes(color="white"):
+def image_bytes(color="white", fmt="WEBP"):
     buffer = io.BytesIO()
-    Image.new("RGB", (32, 32), color).save(buffer, format="WEBP")
+    Image.new("RGB", (32, 32), color).save(buffer, format=fmt)
     return buffer.getvalue()
 
 
@@ -57,6 +57,27 @@ class TemporaryPipelineTests(unittest.TestCase):
                 image_bytes(), temp_root=Path(root), **self.providers()
             )
             self.assertTrue(result.startswith(b"RIFF"))
+            self.assertEqual(list(Path(root).iterdir()), [])
+
+    def test_temporary_source_filename_matches_png_encoding(self):
+        class RecordingOCR:
+            suffix = None
+            def extract(self, image_path):
+                self.suffix = image_path.suffix
+                return [{
+                    "text": "Hello", "confidence": 0.98,
+                    "polygon": [[1, 1], [20, 1], [20, 10], [1, 10]],
+                }]
+
+        with tempfile.TemporaryDirectory() as root:
+            ocr = RecordingOCR()
+            providers = self.providers()
+            providers["ocr"] = ocr
+            result = process_page_ephemerally(
+                image_bytes(fmt="PNG"), temp_root=Path(root), **providers
+            )
+            self.assertTrue(result.startswith(b"RIFF"))
+            self.assertEqual(ocr.suffix, ".png")
             self.assertEqual(list(Path(root).iterdir()), [])
 
     def test_low_confidence_fails_closed_and_cleans_temp_files(self):
