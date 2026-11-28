@@ -168,6 +168,330 @@ class LaMaONNXInpaintingProvider:
         working.save(output_path, format="WEBP", quality=95, method=4)
 
 
+
+def create_bubble_session(model_path: str | Path, *, providers: list[str] | None = None):
+    """Load the small Apache-2.0 BubblePop ONNX model from a local file."""
+    try:
+        import onnxruntime as ort
+    except ImportError as exc:
+        raise ProviderConfigurationError(
+            "onnxruntime is required for BubblePop speech-bubble segmentation."
+        ) from exc
+    path = Path(model_path)
+    if not path.is_file():
+        raise ProviderConfigurationError("BubblePop ONNX model file was not found.")
+    options = ort.SessionOptions()
+    options.intra_op_num_threads = 2
+    options.inter_op_num_threads = 1
+    return ort.InferenceSession(
+        str(path),
+        sess_options=options,
+        providers=providers or ["CPUExecutionProvider"],
+    )
+
+
+class BubblePopArabicLetteringProvider:
+    """Find bubble interiors with BubblePop and typeset one Arabic block per bubble.
+
+    The model is local-only. OCR text regions that cannot be matched confidently
+    to a segmented bubble fail closed instead of receiving an expanded OCR-box
+    guess. Multiple OCR lines in one bubble are combined into one RTL block.
+    """
+
+    MODEL_HEIGHT = 1024
+    MODEL_WIDTH = 768
+    NORM_MEAN = 0.449
+    NORM_STD = 0.226
+
+    def __init__(
+        self,
+        session: Any,
+        lettering_provider: PillowArabicLetteringProvider,
+        *,
+        min_score: float = 0.65,
+        min_text_overlap: float = 0.20,
+        shrink_px: int = 3,
+    ):
+        if not math.isfinite(min_score) or not 0 <= min_score <= 1:
+            raise ValueError("BubblePop min_score must be between 0 and 1.")
+        if not math.isfinite(min_text_overlap) or not 0 < min_text_overlap <= 1:
+            raise ValueError("BubblePop min_text_overlap must be between 0 and 1.")
+        if not isinstance(shrink_px, int) or not 0 <= shrink_px <= 12:
+            raise ValueError("BubblePop shrink_px must be an integer from 0 to 12.")
+        inputs = session.get_inputs()
+        if len(inputs) != 1:
+            raise ProviderConfigurationError("BubblePop must expose exactly one input.")
+        meta = inputs[0]
+        shape = list(meta.shape)
+        self.nhwc = len(shape) == 4 and shape[-1] == 1
+        if not self.nhwc and not (len(shape) == 4 and shape[1] == 1):
+            raise ProviderConfigurationError("BubblePop input must be single-channel NCHW or NHWC.")
+        if "float16" in meta.type:
+            self.input_dtype = np.float16
+        elif "float" in meta.type:
+            self.input_dtype = np.float32
+        else:
+            raise ProviderConfigurationError("BubblePop input must use float16 or float32.")
+        self.session = session
+        self.input_name = meta.name
+        self.lettering_provider = lettering_provider
+        self.min_score = min_score
+        self.min_text_overlap = min_text_overlap
+        self.shrink_px = shrink_px
+
+    @staticmethod
+    def _fill_holes(mask: np.ndarray, cv2) -> np.ndarray:
+        padded = cv2.copyMakeBorder(
+            mask, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0
+        )
+        flooded = padded.copy()
+        flood_mask = np.zeros(
+            (flooded.shape[0] + 2, flooded.shape[1] + 2), dtype=np.uint8
+        )
+        cv2.floodFill(flooded, flood_mask, (0, 0), 255)
+        return cv2.bitwise_or(
+            padded, cv2.bitwise_not(flooded)
+        )[1:-1, 1:-1]
+
+    def _predict_planes(self, image_path: Path, cv2, np):
+        with Image.open(image_path) as opened:
+            rgb = np.asarray(opened.convert("RGB"), dtype=np.uint8)
+        height, width = rgb.shape[:2]
+        if width < 1 or height < 1:
+            raise ValueError("BubblePop received an empty image.")
+        bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+        scale = min(self.MODEL_WIDTH / width, self.MODEL_HEIGHT / height)
+        resized_width = max(1, round(width * scale))
+        resized_height = max(1, round(height * scale))
+        pad_x = (self.MODEL_WIDTH - resized_width) // 2
+        pad_y = (self.MODEL_HEIGHT - resized_height) // 2
+
+        gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+        interpolation = cv2.INTER_AREA if scale < 1.0 else cv2.INTER_LINEAR
+        resized = cv2.resize(
+            gray, (resized_width, resized_height), interpolation=interpolation
+        )
+        canvas = np.full(
+            (self.MODEL_HEIGHT, self.MODEL_WIDTH), 255, dtype=np.uint8
+        )
+        canvas[
+            pad_y:pad_y + resized_height,
+            pad_x:pad_x + resized_width,
+        ] = resized
+        normalized = (
+            canvas.astype(np.float32) / 255.0 - self.NORM_MEAN
+        ) / self.NORM_STD
+        tensor = normalized[None, :, :, None] if self.nhwc else normalized[None, None]
+        output = self.session.run(
+            None, {self.input_name: tensor.astype(self.input_dtype)}
+        )
+        if not output:
+            raise ProviderConfigurationError("BubblePop returned no output tensor.")
+        logits = np.asarray(output[0], dtype=np.float32)
+        if logits.shape == (1, self.MODEL_HEIGHT, self.MODEL_WIDTH, 3):
+            logits = logits[0]
+        elif logits.shape == (1, 3, self.MODEL_HEIGHT, self.MODEL_WIDTH):
+            logits = np.transpose(logits[0], (1, 2, 0))
+        else:
+            raise ProviderConfigurationError("BubblePop returned an unsupported output shape.")
+        if not np.isfinite(logits).all():
+            raise ProviderConfigurationError("BubblePop returned non-finite logits.")
+        logits = np.clip(logits, -80.0, 80.0)
+        probabilities = 1.0 / (1.0 + np.exp(-logits))
+        planes = []
+        for channel in (0, 2):
+            cropped = probabilities[
+                pad_y:pad_y + resized_height,
+                pad_x:pad_x + resized_width,
+                channel,
+            ]
+            planes.append(
+                cv2.resize(
+                    cropped,
+                    (width, height),
+                    interpolation=cv2.INTER_LINEAR,
+                )
+            )
+        return bgr, planes[0], planes[1]
+
+    def _bubble_labels(self, mask_probability, confidence, cv2, np):
+        binary = (mask_probability >= 0.50).astype(np.uint8) * 255
+        count, labels, stats, _ = cv2.connectedComponentsWithStats(
+            binary, connectivity=8
+        )
+        accepted = np.zeros(binary.shape, dtype=np.uint8)
+        for label in range(1, count):
+            area = int(stats[label, cv2.CC_STAT_AREA])
+            if area < 60:
+                continue
+            region = labels == label
+            score = float(
+                (mask_probability[region].mean() + confidence[region].mean()) / 2.0
+            )
+            if score >= self.min_score:
+                accepted[region] = 255
+
+        accepted = self._fill_holes(accepted, cv2)
+        if self.shrink_px:
+            kernel_size = self.shrink_px * 2 + 1
+            kernel = cv2.getStructuringElement(
+                cv2.MORPH_ELLIPSE, (kernel_size, kernel_size)
+            )
+            accepted = cv2.erode(accepted, kernel)
+        _, final_labels, final_stats, _ = cv2.connectedComponentsWithStats(
+            (accepted > 0).astype(np.uint8), connectivity=8
+        )
+        return final_labels, final_stats
+
+    @staticmethod
+    def _region_box(region: dict[str, Any], width: int, height: int):
+        points = _polygon(region)
+        left = max(0, int(math.floor(min(x for x, _ in points))))
+        top = max(0, int(math.floor(min(y for _, y in points))))
+        right = min(width, int(math.ceil(max(x for x, _ in points))))
+        bottom = min(height, int(math.ceil(max(y for _, y in points))))
+        if right - left < 2 or bottom - top < 2:
+            raise ValueError("OCR region is too small for bubble matching.")
+        return left, top, right, bottom
+
+    @staticmethod
+    def _rect_sum(integral: np.ndarray, x0: int, y0: int, x1: int, y1: int) -> int:
+        return int(
+            integral[y1, x1] - integral[y0, x1]
+            - integral[y1, x0] + integral[y0, x0]
+        )
+
+    def _fit_inner_box(
+        self,
+        component: np.ndarray,
+        component_bounds: tuple[int, int, int, int],
+        text_bounds: tuple[int, int, int, int],
+        cv2,
+        np,
+    ) -> list[int]:
+        x0, y0, x1, y1 = text_bounds
+        bx0, by0, bx1, by1 = component_bounds
+        integral = cv2.integral(component.astype(np.uint8))
+
+        # A small inward adjustment handles antialiased OCR polygons near the
+        # balloon edge without ever expanding outside the segmented interior.
+        initial = None
+        for inset in range(0, 4):
+            candidate = (x0 + inset, y0 + inset, x1 - inset, y1 - inset)
+            cx0, cy0, cx1, cy1 = candidate
+            if cx1 - cx0 < 12 or cy1 - cy0 < 12:
+                break
+            area = (cx1 - cx0) * (cy1 - cy0)
+            if self._rect_sum(integral, cx0, cy0, cx1, cy1) == area:
+                initial = candidate
+                break
+        if initial is None:
+            raise ValueError("OCR text box is not safely inside a detected bubble.")
+
+        x0, y0, x1, y1 = initial
+        while True:
+            height, width = y1 - y0, x1 - x0
+            candidates = []
+            if x0 > bx0 and self._rect_sum(integral, x0 - 1, y0, x1, y1) == (width + 1) * height:
+                candidates.append((height, "left"))
+            if x1 < bx1 and self._rect_sum(integral, x0, y0, x1 + 1, y1) == (width + 1) * height:
+                candidates.append((height, "right"))
+            if y0 > by0 and self._rect_sum(integral, x0, y0 - 1, x1, y1) == width * (height + 1):
+                candidates.append((width, "top"))
+            if y1 < by1 and self._rect_sum(integral, x0, y0, x1, y1 + 1) == width * (height + 1):
+                candidates.append((width, "bottom"))
+            if not candidates:
+                break
+            _, side = max(candidates, key=lambda item: item[0])
+            if side == "left":
+                x0 -= 1
+            elif side == "right":
+                x1 += 1
+            elif side == "top":
+                y0 -= 1
+            else:
+                y1 += 1
+
+        if x1 - x0 < 12 or y1 - y0 < 12:
+            raise ValueError("Detected bubble interior is too small for Arabic text.")
+        return [x0, y0, x1, y1]
+
+    def render(
+        self, image_path: Path, regions: list[dict[str, Any]], output_path: Path
+    ) -> None:
+        try:
+            import cv2
+            import numpy as np
+        except ImportError as exc:
+            raise ProviderConfigurationError(
+                "OpenCV and NumPy are required for BubblePop lettering boxes."
+            ) from exc
+
+        bgr, mask_probability, confidence = self._predict_planes(
+            image_path, cv2, np
+        )
+        height, width = bgr.shape[:2]
+        labels, stats = self._bubble_labels(
+            mask_probability, confidence, cv2, np
+        )
+        grouped: dict[int, list[tuple[dict[str, Any], tuple[int, int, int, int]]]] = {}
+        for region in regions:
+            box = self._region_box(region, width, height)
+            left, top, right, bottom = box
+            crop = labels[top:bottom, left:right]
+            overlaps = np.bincount(
+                crop.reshape(-1), minlength=int(labels.max()) + 1
+            )
+            if overlaps.size:
+                overlaps[0] = 0
+            label = int(overlaps.argmax()) if overlaps.size else 0
+            coverage = float(overlaps[label] / max(1, (right - left) * (bottom - top)))
+            if label == 0 or coverage < self.min_text_overlap:
+                raise ValueError(
+                    "OCR region could not be matched confidently to a speech bubble."
+                )
+            grouped.setdefault(label, []).append((region, box))
+
+        rendered_regions = []
+        for label, members in grouped.items():
+            members.sort(key=lambda item: (item[1][1], item[1][0]))
+            union = (
+                min(item[1][0] for item in members),
+                min(item[1][1] for item in members),
+                max(item[1][2] for item in members),
+                max(item[1][3] for item in members),
+            )
+            x, y, w, h, area = (
+                int(stats[label, cv2.CC_STAT_LEFT]),
+                int(stats[label, cv2.CC_STAT_TOP]),
+                int(stats[label, cv2.CC_STAT_WIDTH]),
+                int(stats[label, cv2.CC_STAT_HEIGHT]),
+                int(stats[label, cv2.CC_STAT_AREA]),
+            )
+            component = (labels == label).astype(np.uint8)
+            lettering_box = self._fit_inner_box(
+                component,
+                (x, y, x + w, y + h),
+                union,
+                cv2,
+                np,
+            )
+            text_lines = [
+                str(item[0].get("translated_text", "")).strip()
+                for item in members
+            ]
+            if any(not text for text in text_lines):
+                raise ValueError("A detected bubble has an empty Arabic translation.")
+            rendered_regions.append({
+                "translated_text": "\n".join(text_lines),
+                "lettering_box": lettering_box,
+            })
+
+        if not rendered_regions:
+            raise ValueError("No speech bubbles matched the detected OCR regions.")
+        self.lettering_provider.render(image_path, rendered_regions, output_path)
+
+
 class PillowArabicLetteringProvider:
     """Render Arabic with Pillow/RAQM; no font or model is downloaded implicitly."""
 
