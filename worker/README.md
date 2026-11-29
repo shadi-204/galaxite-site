@@ -178,3 +178,10 @@ Run its lightweight tests (Pillow, NumPy, and headless OpenCV; no model download
 python -m pip install Pillow
 python -m unittest discover -s worker -p 'test_*.py'
 ```
+### Arabic source catalogue ingestion
+
+- Team-X uses its public `/series?page=N` catalogue; the live probe confirms that page 2 contains distinct works and that public chapter image URLs can be extracted.
+- Azora uses its public `/series-sitemap.xml` rather than the homepage's JavaScript pagination. The live sitemap currently exposes roughly 1,500 series URLs. The worker processes 10 series per bounded job; the number of batches is calculated from the sitemap size.
+- Set `ARABIC_INITIAL_CHAPTERS=0` to import work/chapter metadata without pre-downloading chapter images. The reader fetches public Arabic page images on demand, avoiding bulk image storage.
+- `ARABIC_CATALOG_MAX_PAGES` is an upper safety bound; Azora's sitemap batch count is derived dynamically and remains capped by the source configuration.
+- Newly imported works and chapters remain unpublished. Exact source matches link to an existing work; uncertain fuzzy matches wait in the Owner review panel; rejected matches become separate works on the next ingestion pass.
