@@ -819,10 +819,13 @@ def _fetch_chapter(supabase: Supabase, source: dict[str, Any], job: dict[str, An
             raise WorkerError("Arabic chapter URL is outside the configured source host.")
         raw, _ = _request(chapter_url, {"Accept": "text/html"}, max_bytes=8 * 1024 * 1024)
         chapter_result = parse_arabic_chapter(raw.decode("utf-8", "replace"), chapter_url, adapter)
-        external_chapter_id = str(payload.get("external_chapter_id") or "")
+        chapter_id = str(job.get("external_chapter_id") or "")
+        if not chapter_id:
+            raise WorkerError("Arabic chapter job is missing its chapter ID.")
+
         source_link = supabase.rows(
             "site_chapter_source_links",
-            "select=id&chapter_id=eq." + str(job.get("external_chapter_id"))
+            "select=id&chapter_id=eq." + chapter_id
             + "&source_id=eq." + str(source["id"]) + "&limit=1",
         )
         if source_link:
@@ -842,13 +845,59 @@ def _fetch_chapter(supabase: Supabase, source: dict[str, Any], job: dict[str, An
             )
         if chapter_result["access_status"] != "public" or not chapter_result["page_urls"]:
             _mark_job_completed(supabase, job["id"])
-            LOG.info("Skipped %s chapter %s: access=%s", adapter, external_chapter_id, chapter_result["access_status"])
+            LOG.info(
+                "Skipped %s chapter %s: access=%s",
+                adapter, chapter_id, chapter_result["access_status"],
+            )
             return
-        urls = chapter_result["page_urls"]
-        host = config["host"]
-        allowed_hosts = set(config["image_hosts"])
-        payload["source_host"] = host
-        payload["allowed_image_hosts"] = sorted(allowed_hosts)
+
+        # The browser gateway serves these existing Arabic pages from the
+        # authorized source host. Store only URL metadata here; never mirror
+        # hundreds of MB of images into our own Storage bucket.
+        page_rows = [
+            {
+                "chapter_id": chapter_id,
+                "page_number": index,
+                "image_url": page_url,
+                "storage_path": None,
+            }
+            for index, page_url in enumerate(chapter_result["page_urls"], 1)
+        ]
+        for row in page_rows:
+            supabase.upsert("site_chapter_pages", "chapter_id,page_number", row)
+
+        processing = supabase.rows(
+            "site_chapter_processing_jobs",
+            "select=id&chapter_id=eq." + chapter_id + "&limit=1",
+        )
+        processing_fields = {
+            "source_id": source["id"],
+            "status": "ready",
+            "total_pages": len(page_rows),
+            "completed_pages": len(page_rows),
+            "settings": {
+                "content_mode": "verified_remote_arabic",
+                "human_review_required": True,
+                "auto_publish": False,
+            },
+        }
+        if processing:
+            supabase.update(
+                "site_chapter_processing_jobs",
+                "id=eq." + str(processing[0]["id"]),
+                processing_fields,
+            )
+        else:
+            supabase.insert(
+                "site_chapter_processing_jobs",
+                {"chapter_id": chapter_id, **processing_fields},
+            )
+        _mark_job_completed(supabase, job["id"])
+        LOG.info(
+            "Registered %s remote Arabic pages for chapter %s without downloading image bytes.",
+            len(page_rows), chapter_id,
+        )
+        return
     else:
         host = urlparse(str(source.get("base_url") or "")).hostname
         allowed_hosts = set(payload.get("allowed_image_hosts") or [host])
