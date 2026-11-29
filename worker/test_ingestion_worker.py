@@ -190,11 +190,11 @@ class ArabicSourceFetchTests(unittest.TestCase):
 
     def test_public_azora_chapter_registers_reader_pages_without_downloads(self):
         db = FakeSupabase()
-        chapter_html = b"""
+        chapter_html = """
         <p>فصل مجاني</p>
         <img src="https://storage.azorafly.com/upload/series/en-travesti-i-became-a-fake-prince1/16fff318/page-0001_01.jpg">
         <img src="https://storage.azorafly.com/upload/series/en-travesti-i-became-a-fake-prince1/16fff318/page-0002_02.jpg">
-        """
+        """.encode("utf-8")
         with patch.object(
             ingestion_worker, "_request", return_value=(chapter_html, "text/html")
         ), patch.object(ingestion_worker, "_https_url", side_effect=lambda url: url):
