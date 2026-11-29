@@ -125,6 +125,13 @@ class TemporaryReaderContractTests(unittest.TestCase):
         self.assertIn("pendingMatchesHtml", admin)
         self.assertIn("إدارة المصادر متاحة للمالك فقط", admin)
 
+    def test_reader_resolves_source_before_cached_page_numbers_and_clears_stale_pages(self):
+        catalog = self.read("catalog.js")
+        refresh = self.read("supabase/functions/refresh-chapter-images/index.ts")
+        self.assertIn("Ask the Edge Function first", catalog)
+        self.assertIn("status === 422", catalog)
+        self.assertIn('.gt("page_number", urls.length)', refresh)
+
     def test_arabic_source_overrides_stale_cached_asura_pages(self):
         refresh = self.read("supabase/functions/refresh-chapter-images/index.ts")
         self.assertIn("activeArabicLinks", refresh)
