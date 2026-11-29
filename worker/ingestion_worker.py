@@ -20,7 +20,7 @@ from urllib.parse import urlencode
 
 from asura_adapter import parse_listing, parse_detail, parse_chapter
 from arabic_source_adapters import SOURCE_CONFIG, parse_arabic_listing, parse_arabic_detail, parse_arabic_chapter
-from work_matching import compare_work, normalize_title
+from work_matching import match_work_candidates, normalize_title
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
@@ -163,6 +163,25 @@ def _fetch_all_rows(
     raise WorkerError(f"Pagination safety limit reached while reading {table}.")
 
 
+def _load_work_identity_index(supabase: Supabase) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
+    """Load canonical works and only Owner-approved/curated aliases."""
+    works = _fetch_all_rows(
+        supabase, "site_works", "id,title,type,genres,description"
+    )
+    alias_rows = _fetch_all_rows(
+        supabase, "site_work_aliases", "id,work_id,alias,alias_kind"
+    )
+    trusted_kinds = {"primary", "source", "alternate", "romanized"}
+    aliases_by_work: dict[str, list[str]] = {}
+    for row in alias_rows:
+        if row.get("alias_kind") not in trusted_kinds:
+            continue
+        alias = str(row.get("alias") or "").strip()
+        if alias:
+            aliases_by_work.setdefault(str(row.get("work_id") or ""), []).append(alias)
+    return works, aliases_by_work
+
+
 def _validate_manifest(data: Any) -> dict[str, Any]:
     if not isinstance(data, dict) or data.get("schema") != "galaxite-feed-v1":
         raise WorkerError("Feed must declare schema=galaxite-feed-v1.")
@@ -203,7 +222,7 @@ def _source_manifest(source: dict[str, Any]) -> tuple[dict[str, Any], str]:
 
 
 def _discover_asura(supabase: Supabase, source: dict[str, Any], job: dict[str, Any]) -> None:
-    """Import one full Asura catalog page, including every chapter's metadata."""
+    """Import Asura through the same conservative identity matcher as Arabic sources."""
     if source.get("authorization_status") != "authorized" or not source.get("enabled"):
         raise WorkerError("Asura source is not enabled and authorized.")
     page = max(1, int((job.get("payload") or {}).get("page") or 1))
@@ -215,9 +234,26 @@ def _discover_asura(supabase: Supabase, source: dict[str, Any], job: dict[str, A
     link_works = max(0, min(20, int(os.getenv("ASURA_INITIAL_WORKS_WITH_CHAPTERS", "0"))))
     LOG.info("Asura page %s: found %s works; importing complete chapter metadata.", page, len(listings))
 
+    works, aliases_by_work = _load_work_identity_index(supabase)
     imported = 0
     for work_index, entry in enumerate(listings):
-        detail_raw, _ = _request(entry["url"], {"Accept": "text/html"}, max_bytes=4 * 1024 * 1024)
+        external_work_id = str(entry["slug"])
+        prior_link = supabase.rows(
+            "site_work_source_links",
+            "select=id,work_id,proposed_work_id,link_status,match_confidence,match_evidence"
+            "&source_id=eq." + str(source["id"])
+            + "&external_work_id=eq."
+            + __import__("urllib.parse", fromlist=["quote"]).quote(external_work_id, safe="")
+            + "&limit=1",
+        )
+        if prior_link and prior_link[0].get("link_status") == "pending_review":
+            # Do not import chapter rows until the Owner resolves this identity.
+            continue
+        force_new_work = bool(prior_link and prior_link[0].get("link_status") == "rejected")
+
+        detail_raw, _ = _request(
+            entry["url"], {"Accept": "text/html"}, max_bytes=4 * 1024 * 1024
+        )
         observed_at = datetime.now(timezone.utc)
         detail = parse_detail(
             detail_raw.decode("utf-8", "replace"),
@@ -226,55 +262,74 @@ def _discover_asura(supabase: Supabase, source: dict[str, Any], job: dict[str, A
         )
         title = (detail.get("title") or "").strip()
         if not title:
-            title = re.sub(r"-7de80a82$", "", entry["slug"], flags=re.I).replace("-", " ").title()
+            title = re.sub(r"-7de80a82$", "", external_work_id, flags=re.I).replace("-", " ").title()
         if not title or re.fullmatch(r"\d+(?:\.\d+)?", title):
             continue
 
-        encoded_title = __import__("urllib.parse", fromlist=["quote"]).quote(title, safe="")
-        existing = supabase.rows("site_works", "select=id&title=eq." + encoded_title + "&limit=1")
         chapters = detail.get("chapters") or []
-        fields = {
-            "title": title[:300],
-            "type": detail.get("type") or "مانهوا",
+        work_id = None
+        match_result = None
+        proposed_work_id = None
+        if prior_link and prior_link[0].get("link_status") == "confirmed":
+            work_id = prior_link[0].get("work_id")
+
+        if not work_id and not force_new_work:
+            matched = match_work_candidates(
+                {
+                    "title": title,
+                    "type": detail.get("type") or "مانهوا",
+                    "genres": detail.get("genres") or [],
+                    "description": detail.get("description") or "",
+                },
+                works,
+                aliases_by_work,
+            )
+            match_result = matched.get("match_result")
+            if matched.get("decision") == "auto_link":
+                work_id = matched.get("candidate_work_id")
+            elif matched.get("decision") == "review":
+                proposed_work_id = matched.get("candidate_work_id")
+
+        source_metadata = {
+            "adapter": "asura_scans",
+            "cover_url": detail.get("cover_url"),
             "genres": detail.get("genres", []),
             "description": detail.get("description", ""),
-            "cover_url": detail.get("cover_url"),
-            "chapter_count": len(chapters),
-            "rating": 0,
-            "status": detail.get("status") or "مستمر",
-            "sort_order": 0,
+            "type": detail.get("type") or "مانهوا",
         }
-        source_dates = [
-            chapter.get("source_published_at")
-            for chapter in chapters
-            if chapter.get("source_published_at")
-        ]
-        if source_dates:
-            fields["source_updated_at"] = max(source_dates)
-        if existing:
-            work_id = existing[0]["id"]
-            supabase.update("site_works", "id=eq." + work_id, fields)
-        else:
-            fields["is_published"] = False
-            work_id = supabase.insert("site_works", fields)["id"]
+        if proposed_work_id:
+            supabase.upsert("site_work_source_links", "source_id,external_work_id", {
+                "source_id": source["id"],
+                "external_work_id": external_work_id,
+                "work_id": None,
+                "proposed_work_id": proposed_work_id,
+                "source_url": entry["url"],
+                "source_title": title[:300],
+                "source_metadata": source_metadata,
+                "link_status": "pending_review",
+                "match_confidence": (match_result or {}).get("score"),
+                "match_evidence": match_result or {},
+                "last_seen_at": datetime.now(timezone.utc).isoformat(),
+            })
+            continue
 
-        # Track Asura as one source for this Galaxite work; do not merge works
-        # based on cover art or translated titles.
-        supabase.upsert("site_work_source_links", "source_id,external_work_id", {
-            "source_id": source["id"],
-            "external_work_id": entry["slug"],
-            "work_id": work_id,
-            "source_url": entry["url"],
-            "source_title": title[:300],
-            "source_metadata": {
-                "adapter": "asura_scans",
+        if not work_id:
+            new_work = {
+                "title": title[:300],
+                "type": detail.get("type") or "مانهوا",
+                "genres": detail.get("genres") or [],
+                "description": detail.get("description") or "",
                 "cover_url": detail.get("cover_url"),
-                "genres": detail.get("genres", []),
-            },
-            "link_status": "confirmed",
-            "match_confidence": 1,
-            "match_evidence": {"source_identity": "asura_external_id"},
-        })
+                "chapter_count": len(chapters),
+                "rating": 0,
+                "status": detail.get("status") or "مستمر",
+                "sort_order": 0,
+                "is_published": False,
+            }
+            created = supabase.insert("site_works", new_work)
+            work_id = created["id"]
+            works.append({"id": work_id, **new_work})
+
         normalized_alias = normalize_title(title)
         if normalized_alias:
             supabase.upsert("site_work_aliases", "work_id,source_id,normalized_alias", {
@@ -285,8 +340,35 @@ def _discover_asura(supabase: Supabase, source: dict[str, Any], job: dict[str, A
                 "alias_kind": "english",
             })
 
-        # Upsert every chapter's public metadata in small batches. This keeps
-        # the work page complete without fetching or storing chapter images.
+        if prior_link and prior_link[0].get("link_status") == "confirmed" and prior_link[0].get("work_id"):
+            link_match_evidence = prior_link[0].get("match_evidence") or {
+                "source_identity": "existing_confirmed_source_link"
+            }
+            link_match_confidence = prior_link[0].get("match_confidence") or 1
+        elif force_new_work:
+            link_match_evidence = {"owner_decision": "different_works"}
+            link_match_confidence = 1
+        elif match_result:
+            link_match_evidence = match_result
+            link_match_confidence = match_result.get("score") or 1
+        else:
+            link_match_evidence = {"source_identity": "new_source_work"}
+            link_match_confidence = 1
+
+        supabase.upsert("site_work_source_links", "source_id,external_work_id", {
+            "source_id": source["id"],
+            "external_work_id": external_work_id,
+            "work_id": work_id,
+            "proposed_work_id": None,
+            "source_url": entry["url"],
+            "source_title": title[:300],
+            "source_metadata": source_metadata,
+            "link_status": "confirmed",
+            "match_confidence": link_match_confidence,
+            "match_evidence": link_match_evidence,
+            "last_seen_at": datetime.now(timezone.utc).isoformat(),
+        })
+
         chapter_rows = []
         for chapter in chapters:
             row = {
@@ -295,8 +377,6 @@ def _discover_asura(supabase: Supabase, source: dict[str, Any], job: dict[str, A
                 "title": (chapter.get("title") or "")[:300] or None,
                 "source_url": chapter.get("url"),
             }
-            # Keep the raw source title for compatibility, while storing a clean
-            # display label and Asura's own release date in separate columns.
             display_title = (chapter.get("display_title") or "").strip()
             source_published_at = chapter.get("source_published_at")
             if display_title:
@@ -329,7 +409,7 @@ def _discover_asura(supabase: Supabase, source: dict[str, Any], job: dict[str, A
             supabase.upsert("site_chapter_source_links", "chapter_id,source_id", {
                 "chapter_id": chapter_id,
                 "source_id": source["id"],
-                "external_chapter_id": f"{entry['slug']}:{chapter['number']}",
+                "external_chapter_id": f"{external_work_id}:{chapter['number']}",
                 "source_url": chapter["url"],
                 "content_language": "en",
                 "access_status": "unknown",
@@ -359,10 +439,7 @@ def _discover_asura(supabase: Supabase, source: dict[str, Any], job: dict[str, A
             _refresh_work_chapter_count(supabase, str(work_id))
         imported += 1
 
-    LOG.info("Asura page %s: imported %s/%s works with full chapter metadata.", page, imported, len(listings))
-
-    # The full page list may already be queued for a backfill. Add the next
-    # page automatically only when there is no other discovery work pending.
+    LOG.info("Asura page %s: processed %s/%s works.", page, imported, len(listings))
     if listings and page < max_pages:
         pending = supabase.rows(
             "site_ingestion_jobs",
@@ -506,15 +583,7 @@ def _discover_arabic_source(
         config["key"], page, len(listings), len(all_listings),
     )
 
-    works = _fetch_all_rows(
-        supabase, "site_works", "id,title,genres,description"
-    )
-    alias_rows = _fetch_all_rows(supabase, "site_work_aliases", "id,work_id,alias")
-    aliases_by_work: dict[str, list[str]] = {}
-    for alias_row in alias_rows:
-        aliases_by_work.setdefault(str(alias_row.get("work_id") or ""), []).append(
-            str(alias_row.get("alias") or "")
-        )
+    works, aliases_by_work = _load_work_identity_index(supabase)
     imported = 0
     initial_chapters = max(0, min(5, int(os.getenv("ARABIC_INITIAL_CHAPTERS", "0"))))
 
@@ -522,7 +591,7 @@ def _discover_arabic_source(
         external_work_id = str(entry["external_id"])
         prior_link = supabase.rows(
             "site_work_source_links",
-            "select=id,work_id,proposed_work_id,link_status&source_id=eq."
+            "select=id,work_id,proposed_work_id,link_status,match_confidence,match_evidence&source_id=eq."
             + str(source["id"]) + "&external_work_id=eq."
             + __import__("urllib.parse", fromlist=["quote"]).quote(external_work_id, safe="")
             + "&limit=1",
@@ -568,32 +637,22 @@ def _discover_arabic_source(
         match_result = None
         if prior_link and prior_link[0].get("link_status") == "confirmed":
             work_id = prior_link[0].get("work_id")
-        elif not force_new_work:
-            candidates = []
-            for candidate in works:
-                result = compare_work(
-                    {
-                        "title": title,
-                        "genres": detail.get("genres") or [],
-                        "description": detail.get("description") or "",
-                    },
-                    {
-                        "title": candidate.get("title") or "",
-                        "genres": candidate.get("genres") or [],
-                        "description": candidate.get("description") or "",
-                    },
-                    confirmed_aliases=aliases_by_work.get(str(candidate.get("id") or ""), []),
-                )
-                if result["decision"] == "auto_link":
-                    work_id = candidate["id"]
-                    match_result = result
-                    break
-                if result["decision"] == "review":
-                    candidates.append((result["score"], candidate["id"], result))
-            if not work_id and candidates:
-                candidates.sort(key=lambda item: item[0], reverse=True)
-                proposed_work_id = candidates[0][1]
-                match_result = candidates[0][2]
+        if not work_id and not force_new_work:
+            matched = match_work_candidates(
+                {
+                    "title": title,
+                    "type": detail.get("type") or "مانهوا",
+                    "genres": detail.get("genres") or [],
+                    "description": detail.get("description") or "",
+                },
+                works,
+                aliases_by_work,
+            )
+            match_result = matched.get("match_result")
+            if matched.get("decision") == "auto_link":
+                work_id = matched.get("candidate_work_id")
+            elif matched.get("decision") == "review":
+                proposed_work_id = matched.get("candidate_work_id")
 
         if proposed_work_id:
             link = {
@@ -612,7 +671,7 @@ def _discover_arabic_source(
                 },
                 "link_status": "pending_review",
                 "match_confidence": (match_result or {}).get("score"),
-                "match_evidence": (match_result or {}).get("signals", {}),
+                "match_evidence": match_result or {},
             }
             supabase.upsert("site_work_source_links", "source_id,external_work_id", link)
             continue
@@ -631,7 +690,7 @@ def _discover_arabic_source(
                 "is_published": False,
             })
             work_id = created["id"]
-            works.append({"id": work_id, "title": title})
+            works.append({"id": work_id, "title": title, "type": detail.get("type") or "مانهوا", "genres": detail.get("genres") or [], "description": detail.get("description") or ""})
 
         link = {
             "source_id": source["id"],
@@ -648,11 +707,15 @@ def _discover_arabic_source(
                 "adapter": adapter,
             },
             "link_status": "confirmed",
-            "match_confidence": 1,
+            "match_confidence": (
+                prior_link[0].get("match_confidence") or 1
+                if prior_link and prior_link[0].get("link_status") == "confirmed" and prior_link[0].get("work_id")
+                else ((match_result or {}).get("score") or 1)
+            ),
             "match_evidence": (
-                {"owner_decision": "different_works"}
-                if force_new_work
-                else {"source_identity": "new_source_work" if not match_result else "exact_title"}
+                prior_link[0].get("match_evidence") or {"source_identity": "existing_confirmed_source_link"}
+                if prior_link and prior_link[0].get("link_status") == "confirmed" and prior_link[0].get("work_id")
+                else ({"owner_decision": "different_works"} if force_new_work else (match_result or {"source_identity": "new_source_work"}))
             ),
         }
         supabase.upsert("site_work_source_links", "source_id,external_work_id", link)
@@ -666,9 +729,6 @@ def _discover_arabic_source(
                 "normalized_alias": normalized,
                 "alias_kind": "arabic",
             })
-            known_aliases = aliases_by_work.setdefault(str(work_id), [])
-            if title not in known_aliases:
-                known_aliases.append(title)
 
         chapter_items = detail.get("chapters") or []
         for chapter in chapter_items:
