@@ -23,6 +23,26 @@ function attrs(tag: string): Record<string, string> {
 }
 
 function extractImageUrls(html: string, pageUrl: string, adapterKey: string): string[] {
+  const source = new URL(pageUrl);
+  let expectedHost = "";
+  let imagePathPattern: RegExp;
+  if (adapterKey === "asura_scans") {
+    expectedHost = "cdn.asurascans.com";
+    imagePathPattern = /^\/asura-images\/chapters\/.+$/i;
+  } else if (adapterKey === "teamx_html") {
+    expectedHost = "cdn.olympustaff.com";
+    const chapter = /^\/series\/[a-z0-9-]+\/(\d+(?:\.\d+)?)\/?$/i.exec(source.pathname);
+    if (!chapter) return [];
+    const chapterNumber = chapter[1].replace(".", "\\\\.");
+    imagePathPattern = new RegExp(
+      "^/uploads/manga_[a-z0-9_-]+/" + chapterNumber + "/[^/]+\\\\.(?:avif|webp|png|jpe?g)$",
+      "i",
+    );
+  } else if (adapterKey === "azora") {
+    expectedHost = "storage.azorafly.com";
+    const chapter = /^\/series\/([^/]+)\/chapter-(\d+(?:\.\d+)?)\/?$/i.exec(source.pathname);
+    if (!chapter) return [];
+    const slug = chapter[1].replace(/[.*+?^{}()|[\\]\\\\$]/g, "\\\\function extractImageUrls(html: string, pageUrl: string, adapterKey: string): string[] {
   const configs: Record<string, { hosts: string[]; path?: string; labelPattern: RegExp }> = {
     asura_scans: { hosts: ["cdn.asurascans.com"], path: "/asura-images/chapters/", labelPattern: /.*/ },
     teamx_html: { hosts: ["cdn.olympustaff.com"], labelPattern: /(episode|chapter|page|صفحة)/i },
@@ -47,6 +67,36 @@ function extractImageUrls(html: string, pageUrl: string, adapterKey: string): st
         if (
           url.protocol === "https:" && config.hosts.includes(url.hostname) &&
           (!config.path || url.pathname.includes(config.path)) &&
+          !url.username && !url.password && !url.port
+        ) found.add(url.href);
+      } catch { /* Ignore malformed image attributes. */ }
+    }
+  }
+  return [...found].slice(0, 200);
+}");
+    imagePathPattern = new RegExp(
+      "^/upload/series/" + slug + "/[^/]+/page-\\\\d+[^/]*\\\\.(?:avif|webp|png|jpe?g)$",
+      "i",
+    );
+  } else {
+    return [];
+  }
+
+  const tags = html.match(/<(?:img|source)\\b[^>]*>/gi) || [];
+  const found = new Set<string>();
+  for (const tag of tags) {
+    const a = attrs(tag);
+    const candidates = [
+      a.src, a["data-src"], a["data-original"], a["data-lazy-src"],
+      ...(a.srcset || a["data-srcset"] || "").split(",").map((part) => part.trim().split(/\\s+/)[0]),
+    ];
+    for (const raw of candidates) {
+      if (!raw) continue;
+      try {
+        const url = new URL(raw, pageUrl);
+        if (
+          url.protocol === "https:" && url.hostname === expectedHost &&
+          imagePathPattern.test(url.pathname) &&
           !url.username && !url.password && !url.port
         ) found.add(url.href);
       } catch { /* Ignore malformed image attributes. */ }

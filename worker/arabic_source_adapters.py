@@ -6,7 +6,7 @@ No login, cookies, paid-chapter unlock, or access-control bypass is implemented.
 from __future__ import annotations
 
 from html.parser import HTMLParser
-from urllib.parse import urljoin, urlparse
+from urllib.parse import unquote, urljoin, urlparse
 import re
 
 
@@ -23,8 +23,8 @@ SOURCE_CONFIG = {
         "key": "azora",
         "host": "azorafly.com",
         "image_hosts": {"storage.azorafly.com"},
-        "series_path": re.compile(r"^/series/([a-z0-9-]+)/?$", re.I),
-        "chapter_path": re.compile(r"^/series/([a-z0-9-]+)/chapter-(\d+(?:\.\d+)?)/?$", re.I),
+        "series_path": re.compile(r"^/series/([A-Za-z0-9._~!r"^/series/([a-z0-9-]+)/?$"'()*+,;=%:@-]+)/?$", re.I),
+        "chapter_path": re.compile(r"^/series/([A-Za-z0-9._~!r"^/series/([a-z0-9-]+)/chapter-(\d+(?:\.\d+)?)/?$"'()*+,;=%:@-]+)/chapter-(\d+(?:\.\d+)?)/?$", re.I),
         "listing_path": "/series-sitemap.xml",
         "pagination": "sitemap_chunks",
         "batch_size": 10,
@@ -107,6 +107,16 @@ def _document(html: str) -> _Document:
     return parser
 
 
+def _safe_source_slug(value: str) -> bool:
+    decoded = unquote(str(value or ""))
+    return bool(
+        decoded
+        and decoded not in {".", ".."}
+        and not any(char in decoded for char in ("/", "\\", "?", "#"))
+        and not any(ord(char) < 32 or ord(char) == 127 for char in decoded)
+    )
+
+
 def _clean_title(value: str) -> str:
     value = re.sub(r"\s+", " ", str(value or "")).strip()
     value = re.sub(r"\s*[|–—-]\s*(?:Team-X|Teamx|Azora Manga|AZORA MANGA).*$", "", value, flags=re.I)
@@ -129,21 +139,41 @@ def parse_arabic_listing(html: str, page_url: str, adapter_key: str) -> list[dic
     if not config:
         raise ValueError(f"Unsupported Arabic source adapter: {adapter_key}")
     if adapter_key == "azora" and re.search(r"<urlset\b", html, re.I):
+        # XML parsing handles sitemap namespaces and escaped titles/slugs
+        # (apostrophes, punctuation and percent-encoded characters).
+        import xml.etree.ElementTree as ET
+
+        try:
+            root = ET.fromstring(html)
+        except ET.ParseError as exc:
+            raise ValueError("Azora sitemap XML is malformed.") from exc
         sitemap_items = []
         seen_slugs = set()
-        for absolute in re.findall(r"<loc>\s*(https://azorafly\.com/series/[^<]+)</loc>", html, re.I):
-            parsed = urlparse(absolute.strip())
-            slug_match = re.fullmatch(r"/series/([a-z0-9-]+)/?", parsed.path, re.I)
-            if parsed.scheme != "https" or parsed.hostname != "azorafly.com" or not slug_match:
+        for element in root.iter():
+            if element.tag.rsplit("}", 1)[-1].casefold() != "loc":
                 continue
-            slug = slug_match.group(1).lower()
-            if slug in seen_slugs:
+            absolute = str(element.text or "").strip()
+            parsed = urlparse(absolute)
+            slug_match = config["series_path"].fullmatch(parsed.path)
+            if (
+                parsed.scheme != "https"
+                or parsed.hostname != "azorafly.com"
+                or parsed.username or parsed.password or parsed.port
+                or parsed.query or parsed.fragment
+                or not slug_match
+            ):
                 continue
-            seen_slugs.add(slug)
+            slug = slug_match.group(1)
+            if not _safe_source_slug(slug):
+                continue
+            identity = slug.casefold()
+            if identity in seen_slugs:
+                continue
+            seen_slugs.add(identity)
             sitemap_items.append({
                 "external_id": slug,
-                "title": slug.replace("-", " ").strip(),
-                "url": absolute.strip(),
+                "title": unquote(slug).replace("-", " ").strip(),
+                "url": absolute,
             })
         return sitemap_items
     parser = _document(html)
@@ -157,6 +187,8 @@ def parse_arabic_listing(html: str, page_url: str, adapter_key: str) -> list[dic
         if not match:
             continue
         external_id = match.group(1)
+        if adapter_key == "azora" and not _safe_source_slug(external_id):
+            continue
         if external_id in seen:
             continue
         title = _clean_title(anchor["text"] or anchor.get("title") or "")
@@ -182,6 +214,8 @@ def parse_arabic_detail(html: str, page_url: str, adapter_key: str) -> dict:
         config["host"], "www." + config["host"]
     } or not series_match:
         raise ValueError("Series detail URL is outside the configured source host/path.")
+    if adapter_key == "azora" and not _safe_source_slug(series_match.group(1)):
+        raise ValueError("Azora series slug is not safe.")
 
     title = _clean_title(parser.meta.get("og:title") or parser.meta.get("twitter:title") or "")
     if not title:
@@ -278,17 +312,37 @@ def parse_arabic_chapter(html: str, page_url: str, adapter_key: str) -> dict:
     }:
         raise ValueError("Chapter URL is outside the configured source host.")
 
+    chapter_match = config["chapter_path"].fullmatch(parsed.path.rstrip("/"))
+    if not chapter_match:
+        raise ValueError("Chapter URL path does not match the configured source adapter.")
+    source_slug = chapter_match.group(1)
+    if adapter_key == "azora" and not _safe_source_slug(source_slug):
+        raise ValueError("Azora chapter slug is not safe.")
+
+    if adapter_key == "teamx_html":
+        chapter_number = re.escape(chapter_match.group(2))
+        image_path_pattern = re.compile(
+            rf"^/uploads/manga_[a-z0-9_-]+/{chapter_number}/[^/]+\\.(?:avif|webp|png|jpe?g)$",
+            re.I,
+        )
+    else:
+        image_path_pattern = re.compile(
+            rf"^/upload/series/{re.escape(source_slug)}/[^/]+/page-\\d+[^/]*\\.(?:avif|webp|png|jpe?g)$",
+            re.I,
+        )
+
     parser = _document(html)
     urls, seen = [], set()
     for image in parser.images:
         absolute = urljoin(page_url, image["src"])
         image_url = urlparse(absolute)
-        if image_url.scheme != "https" or image_url.hostname not in config["image_hosts"]:
-            continue
-        label = (image.get("alt", "") + " " + image.get("class", "")).casefold()
-        if adapter_key == "teamx_html" and not re.search(r"(episode|chapter|page|صفحة)", label):
-            continue
-        if adapter_key == "azora" and not re.search(r"(page|chapter|صفحة|الفصل)", label):
+        if (
+            image_url.scheme != "https"
+            or image_url.hostname not in config["image_hosts"]
+            or image_url.username or image_url.password
+            or image_url.port not in (None, 443)
+            or not image_path_pattern.fullmatch(image_url.path)
+        ):
             continue
         if absolute not in seen:
             seen.add(absolute)
