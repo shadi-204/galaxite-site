@@ -63,8 +63,8 @@ class ArabicSourceAdapterTests(unittest.TestCase):
         result = parse_arabic_chapter(
             """
             <p>الفصل 36</p>
-            <img alt="Page 1" src="https://storage.azorafly.com/chapter-36/001.webp">
-            <img alt="Page 2" src="https://storage.azorafly.com/chapter-36/002.webp">
+            <img alt="Page 1" src="https://storage.azorafly.com/upload/series/work/test-id/page-0001_01.jpg">
+            <img alt="Page 2" src="https://storage.azorafly.com/upload/series/work/test-id/page-0002_02.jpg">
             """,
             "https://azorafly.com/series/work/chapter-36",
             "azora",
@@ -77,15 +77,63 @@ class ArabicSourceAdapterTests(unittest.TestCase):
         result = parse_arabic_chapter(
             """
             <img alt="site logo" src="https://cdn.olympustaff.com/logo.webp">
-            <img alt="image of episode" src="https://cdn.olympustaff.com/episode/001.webp">
-            <img alt="image of episode" src="https://cdn.olympustaff.com/episode/002.webp">
+            <img alt="image of episode" src="https://cdn.olympustaff.com/uploads/manga_abc/3862/001.webp">
+            <img alt="image of episode" src="https://cdn.olympustaff.com/uploads/manga_abc/3862/002.webp">
             """,
             "https://olympustaff.com/series/martial-peak/3862",
             "teamx_html",
         )
         self.assertEqual(result["access_status"], "public")
         self.assertEqual(result["page_count"], 2)
-        self.assertTrue(all("episode/" in url for url in result["page_urls"]))
+        self.assertTrue(all("/uploads/manga_abc/3862/" in url for url in result["page_urls"]))
+
+    def test_teamx_real_uploaded_chapter_images_do_not_require_alt_or_class(self):
+        result = parse_arabic_chapter(
+            """
+            <h1>الرصاصة الأخيرة...</h1>
+            <img src="https://cdn.olympustaff.com/uploads/manga_4e732/3862/7a6a8699385c53f5804a1ea27abc9f90.01.webp">
+            <img src="https://cdn.olympustaff.com/uploads/manga_4e732/3862/d836dad4d90e40e09813f091c541720e.02.webp">
+            <img src="https://cdn.olympustaff.com/images/TeamX.png">
+            """,
+            "https://olympustaff.com/series/martial-peak/3862",
+            "teamx_html",
+        )
+        self.assertEqual(result["access_status"], "public")
+        self.assertEqual(result["page_count"], 2)
+        self.assertIn("/uploads/manga_4e732/3862/", result["page_urls"][0])
+        self.assertNotIn("TeamX.png", " ".join(result["page_urls"]))
+
+    def test_azora_real_uploaded_reader_pages_do_not_require_alt_or_class(self):
+        result = parse_arabic_chapter(
+            """
+            <p>فصل مجاني</p>
+            <img src="https://storage.azorafly.com/upload/series/en-travesti-i-became-a-fake-prince1/16fff318-9711-4ae3-be2b-9c5fbd9d7012/page-0001_01_1792259561903-527536.jpg">
+            <img src="https://storage.azorafly.com/upload/series/en-travesti-i-became-a-fake-prince1/16fff318-9711-4ae3-be2b-9c5fbd9d7012/page-0002_02_1792259561903-441997.jpg">
+            <img src="https://storage.azorafly.com/upload/series/other-work/16fff318/page-0003_03.jpg">
+            """,
+            "https://azorafly.com/series/en-travesti-i-became-a-fake-prince1/chapter-36",
+            "azora",
+        )
+        self.assertEqual(result["access_status"], "public")
+        self.assertEqual(result["page_count"], 2)
+        self.assertTrue(all("/page-" in url for url in result["page_urls"]))
+
+    def test_azora_sitemap_accepts_escaped_special_character_slugs(self):
+        items = parse_arabic_listing(
+            """
+            <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+              <url><loc>https://azorafly.com/series/i%27m-trying-to-become-part-of-the-dark-duke%27s-family</loc></url>
+              <url><loc>https://azorafly.com/series/from-child-actor-to-world-star%21</loc></url>
+              <url><loc>https://azorafly.com/series/swordmasters-youngest-son</loc></url>
+              <url><loc>https://azorafly.com/series/swordmasters-youngest-son</loc></url>
+            </urlset>
+            """,
+            "https://azorafly.com/series-sitemap.xml",
+            "azora",
+        )
+        self.assertEqual(len(items), 3)
+        self.assertIn("i%27m-trying", items[0]["external_id"])
+        self.assertIn("world-star", items[1]["external_id"])
 
     def test_azora_locked_chapter_is_never_treated_as_public(self):
         result = parse_arabic_chapter(
@@ -144,7 +192,7 @@ class ArabicSourceAdapterTests(unittest.TestCase):
         result = parse_arabic_chapter(
             """
             <p>الفصل 36 غير مدفوع</p>
-            <img alt="page 1" src="https://storage.azorafly.com/chapters/sample/page-1.webp">
+            <img alt="page 1" src="https://storage.azorafly.com/upload/series/sample-work/test-id/page-0001_01.jpg">
             """,
             "https://azorafly.com/series/sample-work/chapter-36",
             "azora",
@@ -156,7 +204,7 @@ class ArabicSourceAdapterTests(unittest.TestCase):
         result = parse_arabic_chapter(
             """
             <p>الفصل 79 مدفوع</p>
-            <img alt="Sample Work Page 1" src="https://storage.azorafly.com/chapter-79/001.webp">
+            <img alt="Sample Work Page 1" src="https://storage.azorafly.com/upload/series/sample-work/test-id/page-0001_01.jpg">
             <img alt="Sample Work Page 2" src="https://storage.azorafly.com/chapter-79/002.webp">
             """,
             "https://azorafly.com/series/sample-work/chapter-79",

@@ -54,7 +54,12 @@ jobs:
 
       - name: Probe public Asura pages without database writes
         if: steps.secret_check.outputs.ready == 'true'
+        continue-on-error: true
         run: python worker/probe_asura_public.py
+
+      - name: Probe public Arabic sources without database writes
+        if: steps.secret_check.outputs.ready == 'true'
+        run: python worker/probe_arabic_sources.py
 
       - name: Run one bounded ingestion batch
         if: steps.secret_check.outputs.ready == 'true'
@@ -62,11 +67,11 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           RUN_ONCE: "true"
-          MAX_JOBS_PER_RUN: "20"
+          MAX_JOBS_PER_RUN: "30"
           ASURA_BROWSE_PAGES: "22"
           ASURA_INITIAL_CHAPTERS: "0"
           ASURA_INITIAL_WORKS_WITH_CHAPTERS: "0"
-          ARABIC_INITIAL_CHAPTERS: "0"
+          ARABIC_INITIAL_CHAPTERS: "1"
           ARABIC_CATALOG_MAX_PAGES: "200"
           LOG_LEVEL: "INFO"
         run: python worker/ingestion_worker.py

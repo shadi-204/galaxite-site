@@ -26,6 +26,28 @@ class FeedValidationTests(unittest.TestCase):
         with self.assertRaises(WorkerError):
             _https_url("https://example.com:8443/feed.json")
 
+    def test_fetch_all_rows_uses_offset_until_the_final_partial_page(self):
+        class PagedDB:
+            def __init__(self):
+                self.queries = []
+
+            def rows(self, table, query):
+                self.queries.append(query)
+                if "offset=0" in query:
+                    return [{"id": "1"}, {"id": "2"}]
+                if "offset=2" in query:
+                    return [{"id": "3"}]
+                return []
+
+        db = PagedDB()
+        rows = ingestion_worker._fetch_all_rows(
+            db, "site_works", "id,title", page_size=2, max_pages=3
+        )
+        self.assertEqual([row["id"] for row in rows], ["1", "2", "3"])
+        self.assertEqual(len(db.queries), 2)
+        self.assertIn("offset=0", db.queries[0])
+        self.assertIn("offset=2", db.queries[1])
+
 
 class FakeSupabase:
     def __init__(self):
@@ -135,28 +157,56 @@ class ArabicSourceFetchTests(unittest.TestCase):
         self.assertNotIn("asura-old", queued_source_ids)
         self.assertEqual(set(queued_source_ids), {"asura-main", "teamx", "azora", "feed-a"})
 
-    def test_public_teamx_chapter_downloads_only_allowlisted_page_images(self):
+    def test_public_teamx_chapter_registers_remote_arabic_urls_without_downloads(self):
         db = FakeSupabase()
-        chapter_html = b'<img alt="image of episode" src="https://cdn.olympustaff.com/episode/001.webp">'
-        image_bytes = b"RIFFfake-webp-data"
+        chapter_html = b"""
+        <img src="https://cdn.olympustaff.com/uploads/manga_4e732/3862/7a6a8699385c53f5804a1ea27abc9f90.01.webp">
+        <img src="https://cdn.olympustaff.com/uploads/manga_4e732/3862/d836dad4d90e40e09813f091c541720e.02.webp">
+        """
         with patch.object(
-            ingestion_worker, "_request",
-            side_effect=[(chapter_html, "text/html"), (image_bytes, "image/webp")],
+            ingestion_worker, "_request", return_value=(chapter_html, "text/html")
         ), patch.object(ingestion_worker, "_https_url", side_effect=lambda url: url):
             _fetch_chapter(
                 db, self.source("teamx_html"),
-                self.job("teamx_html", "https://olympustaff.com/series/work/42"),
+                self.job("teamx_html", "https://olympustaff.com/series/martial-peak/3862"),
             )
-        self.assertEqual(len(db.uploads), 1)
-        self.assertEqual(db.uploads[0][2], "image/webp")
+        self.assertEqual(db.uploads, [])
+        pages = [row for table, _, row in db.upserts if table == "site_chapter_pages"]
+        self.assertEqual(len(pages), 2)
+        self.assertTrue(all(row["image_url"].startswith("https://cdn.olympustaff.com/") for row in pages))
+        self.assertTrue(all(row["storage_path"] is None for row in pages))
         self.assertTrue(any(
             row.get("access_status") == "public"
             for _, _, row in db.updates
         ))
         self.assertTrue(any(
-            table == "site_chapter_pages" and row.get("storage_path")
-            for table, _, row in db.upserts
+            table == "site_chapter_processing_jobs" and row.get("status") == "ready"
+            for table, row in db.inserts
         ))
+        self.assertTrue(any(
+            table == "site_ingestion_jobs" and row.get("status") == "completed"
+            for table, _, row in db.updates
+        ))
+
+    def test_public_azora_chapter_registers_reader_pages_without_downloads(self):
+        db = FakeSupabase()
+        chapter_html = """
+        <p>فصل مجاني</p>
+        <img src="https://storage.azorafly.com/upload/series/en-travesti-i-became-a-fake-prince1/16fff318/page-0001_01.jpg">
+        <img src="https://storage.azorafly.com/upload/series/en-travesti-i-became-a-fake-prince1/16fff318/page-0002_02.jpg">
+        """.encode("utf-8")
+        with patch.object(
+            ingestion_worker, "_request", return_value=(chapter_html, "text/html")
+        ), patch.object(ingestion_worker, "_https_url", side_effect=lambda url: url):
+            _fetch_chapter(
+                db, self.source("azora"),
+                self.job("azora", "https://azorafly.com/series/en-travesti-i-became-a-fake-prince1/chapter-36"),
+            )
+        self.assertEqual(db.uploads, [])
+        pages = [row for table, _, row in db.upserts if table == "site_chapter_pages"]
+        self.assertEqual(len(pages), 2)
+        self.assertTrue(all(row["image_url"].startswith("https://storage.azorafly.com/upload/series/") for row in pages))
+        self.assertTrue(all(row["storage_path"] is None for row in pages))
 
 
 
