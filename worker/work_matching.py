@@ -164,6 +164,17 @@ def _cover_similarity(left_hash: str | None, right_hash: str | None) -> float | 
     return max(0.0, 1.0 - distance / bits)
 
 
+
+def _canonical_type(value: str) -> str:
+    normalized = normalize_title(value)
+    if normalized in {"manhwa", "مانهوا", "كوري", "كورية", "korean comic"}:
+        return "manhwa"
+    if normalized in {"manga", "مانجا", "ياباني", "يابانية", "japanese comic"}:
+        return "manga"
+    if normalized in {"manhua", "مانهوا صيني", "مانها صيني", "صيني", "chinese comic"}:
+        return "manhua"
+    return normalized
+
 def compare_work(
     source: dict[str, Any],
     candidate: dict[str, Any],
@@ -181,8 +192,8 @@ def compare_work(
         return {"score": 0.995, "decision": "auto_link", "evidence": ["owner_confirmed_alias_exact"]}
 
     exact_title = bool(source_norm and source_norm == candidate_norm)
-    source_type = normalize_title(str(source.get("type") or ""))
-    candidate_type = normalize_title(str(candidate.get("type") or ""))
+    source_type = _canonical_type(str(source.get("type") or ""))
+    candidate_type = _canonical_type(str(candidate.get("type") or ""))
     type_mismatch = bool(source_type and candidate_type and source_type != candidate_type)
 
     title_scores = []
@@ -251,7 +262,13 @@ def compare_work(
             or (cross_language_score is not None and cross_language_score >= 0.25 and shared_concepts >= 2)
             or (genres_score >= 0.60 and title_score >= 0.55)
         )
-        decision = "review" if not type_mismatch and (exact_title or (title_score >= 0.30 and independent)) else "separate"
+        strong_metadata_review = (
+            cross_language_score is not None and cross_language_score >= 0.50
+            and shared_concepts >= 3 and genres_score >= 0.45
+        )
+        decision = "review" if not type_mismatch and (
+            exact_title or (title_score >= 0.30 and independent) or strong_metadata_review
+        ) else "separate"
 
     if type_mismatch:
         decision = "separate"
