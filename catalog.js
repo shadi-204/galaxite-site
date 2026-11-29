@@ -598,8 +598,8 @@
   }
 
   window.GALAXITE_DB_CATALOG = {
-    refresh, getLatestChapters, getWorkLatestChapters, getChapterPages,
-    getChapterPages, getChapterPageNumbers, getTranslatedChapterPage,
+    refresh, getLatestChapters, getWorkLatestChapters, getChapterPages, getSourceChapterPages,
+    getChapterPageNumbers, getTranslatedChapterPage,
     getCachedWorkChapters, getWorkChapters, refreshWorkChapters
   };
 
