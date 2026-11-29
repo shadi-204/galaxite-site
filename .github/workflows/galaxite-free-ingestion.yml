@@ -1,14 +1,68 @@
-name: Galaxite free ingestion dispatcher
+name: Galaxite preview ingestion scheduler
 
 on:
+  # Schedules execute only from the default branch (main). The worker code
+  # itself is checked out from galaxite-preview after the preview PR is merged.
+  schedule:
+    - cron: "17 * * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: galaxite-ingestion
+  cancel-in-progress: false
+
 jobs:
-  dispatch_guard:
+  ingest:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - name: Safe default-branch guard
-        run: echo "This is only a dispatcher stub. Select galaxite-preview when manually running the ingestion workflow."
+      - name: Check required secrets
+        id: secret_check
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
+            echo "::notice::Add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY as repository Actions secrets before running ingestion."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout preview worker
+        if: steps.secret_check.outputs.ready == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: galaxite-preview
+
+      - name: Set up Python
+        if: steps.secret_check.outputs.ready == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Probe public sources without database writes
+        if: steps.secret_check.outputs.ready == 'true'
+        continue-on-error: true
+        run: |
+          python worker/probe_asura_public.py
+          python worker/probe_arabic_sources.py
+
+      - name: Run one bounded ingestion batch
+        if: steps.secret_check.outputs.ready == 'true'
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          RUN_ONCE: "true"
+          MAX_JOBS_PER_RUN: "30"
+          ASURA_BROWSE_PAGES: "22"
+          ASURA_INITIAL_CHAPTERS: "1"
+          ASURA_INITIAL_WORKS_WITH_CHAPTERS: "20"
+          ARABIC_INITIAL_CHAPTERS: "1"
+          ARABIC_CATALOG_MAX_PAGES: "150"
+          ARABIC_REFRESH_EXISTING: "0"
+          LOG_LEVEL: "INFO"
+        run: python worker/ingestion_worker.py
