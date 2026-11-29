@@ -101,6 +101,23 @@ class ArabicSourceAdapterTests(unittest.TestCase):
         self.assertEqual(result["access_status"], "locked")
         self.assertEqual(result["page_urls"], [])
 
+    def test_azora_series_sitemap_extracts_unique_work_slugs(self):
+        items = parse_arabic_listing(
+            """
+            <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+              <url><loc>https://azorafly.com/series/first-work</loc></url>
+              <url><loc>https://azorafly.com/series/second-work</loc></url>
+              <url><loc>https://azorafly.com/series/first-work</loc></url>
+              <url><loc>https://azorafly.com/series/third-work/chapter-2</loc></url>
+              <url><loc>https://evil.example/series/not-ours</loc></url>
+            </urlset>
+            """,
+            "https://azorafly.com/series-sitemap.xml",
+            "azora",
+        )
+        self.assertEqual([item["external_id"] for item in items], ["first-work", "second-work"])
+        self.assertEqual(items[0]["url"], "https://azorafly.com/series/first-work")
+
     def test_azora_paid_chapter_hint_is_preserved_from_catalogue(self):
         detail = parse_arabic_detail(
             """
