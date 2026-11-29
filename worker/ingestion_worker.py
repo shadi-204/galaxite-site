@@ -23,7 +23,7 @@ from work_matching import compare_work, normalize_title
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
-from urllib.request import Request, urlopen
+from urllib.request import Request, HTTPRedirectHandler, build_opener
 
 LOG = logging.getLogger("galaxite.worker")
 API_TIMEOUT = int(os.getenv("HTTP_TIMEOUT_SECONDS", "25"))
@@ -36,10 +36,21 @@ class WorkerError(RuntimeError):
     pass
 
 
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise WorkerError("Source redirects are blocked; configure the canonical HTTPS URL.")
+
+
+_HTTP = build_opener(_NoRedirect())
+
+
 def _https_url(url: str) -> str:
     parsed = urlparse(url)
-    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
-        raise WorkerError("Only public HTTPS URLs are allowed.")
+    if (
+        parsed.scheme != "https" or not parsed.hostname or
+        parsed.username or parsed.password or parsed.port not in (None, 443)
+    ):
+        raise WorkerError("Only public HTTPS URLs on port 443 are allowed.")
     try:
         addresses = socket.getaddrinfo(parsed.hostname, parsed.port or 443, type=socket.SOCK_STREAM)
     except OSError as exc:
@@ -58,7 +69,7 @@ def _request(url: str, headers: dict[str, str] | None = None, max_bytes: int = M
     url = _https_url(url)
     req = Request(url, headers={"User-Agent": "GalaxiteIngestionWorker/1.0", **(headers or {})})
     try:
-        with urlopen(req, timeout=API_TIMEOUT) as response:
+        with _HTTP.open(req, timeout=API_TIMEOUT) as response:
             final_url = response.geturl()
             if urlparse(final_url).hostname != urlparse(url).hostname or urlparse(final_url).scheme != "https":
                 raise WorkerError("Cross-host or insecure redirects are blocked.")
@@ -648,7 +659,8 @@ def _discover_arabic_source(
         imported += 1
 
     LOG.info("%s page %s: processed %s/%s works.", config["key"], page, imported, len(listings))
-    if listings and page < 50:
+    max_pages = max(1, min(500, int(os.getenv("ARABIC_CATALOG_MAX_PAGES", "150"))))
+    if listings and page < max_pages:
         pending = supabase.rows(
             "site_ingestion_jobs",
             "select=id&source_id=eq." + str(source["id"])
