@@ -114,11 +114,11 @@
       box.className = "gx-page-error";
       box.setAttribute("role", "status");
       const heading = document.createElement("b");
-      heading.textContent = "تعذر تجهيز الصفحة " + pageNumber + " بالعربية.";
+      heading.textContent = "تعذر تحميل الصفحة " + pageNumber + ".";
       const paragraph = document.createElement("p");
       paragraph.textContent = manualRetryUsed.has(pageNumber)
-        ? "الصفحة غير متاحة للترجمة حاليًا. حاول فتح الفصل لاحقًا."
-        : "لم نعرض الصفحة الأصلية. يمكنك إعادة محاولة الترجمة مرة واحدة.";
+        ? "النسخة العربية والنسخة الأصلية غير متاحتين حاليًا. حاول فتح الفصل لاحقًا."
+        : "تعذر تحميل النسخة العربية أو الأصلية. يمكنك إعادة المحاولة مرة واحدة.";
       box.append(heading, paragraph);
 
       if (!manualRetryUsed.has(pageNumber)) {
@@ -265,7 +265,7 @@
       showState(
         pageBox,
         "جاري تجهيز الفصل بالعربية...",
-        "سيتم تحميل الصفحات بالترتيب دون إظهار الصور الأصلية."
+        "سنحاول تحميل النسخة العربية أولًا، وإذا تعذرت سنعرض النسخة الأصلية مؤقتًا."
       );
       try {
         const pageNumbers = await catalog.getChapterPageNumbers(
