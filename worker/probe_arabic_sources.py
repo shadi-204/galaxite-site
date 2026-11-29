@@ -62,8 +62,6 @@ def probe(adapter: str, base_url: str) -> None:
                 break
         if public_chapter_found:
             break
-    if not public_chapter_found:
-        print(f"  WARNING: {adapter} had no public chapter image found in first 3 series.")
     if adapter == "azora":
         known_samples = [item for item in works if "travesti" in item["title"].casefold()]
         for sample in known_samples[:1]:
@@ -91,6 +89,11 @@ def probe(adapter: str, base_url: str) -> None:
                     + str(result["page_count"])
                     + " public pages)"
                 )
+                if result["access_status"] == "public":
+                    public_chapter_found = True
+
+    if not public_chapter_found:
+        print(f"  WARNING: {adapter} had no public chapter image found in sampled works.")
 
     if adapter == "azora":
         import re
