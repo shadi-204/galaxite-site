@@ -210,7 +210,7 @@ async function sourcesView() {
     const pendingMatchesHtml = (pendingMatches || []).map((match) => {
       const candidate = candidateMap.get(match.proposed_work_id);
       const source = (sources || []).find((item) => item.id === match.source_id);
-      const safeUrl = /^https:\/\/(?:olympustaff\.com|azorafly\.com)(?:\/|$)/i.test(match.source_url || "") ? match.source_url : "";
+      const safeUrl = /^https:\/\/(?:olympustaff\.com|azorafly\.com|asurascans\.com)(?:\/|$)/i.test(match.source_url || "") ? match.source_url : "";
       const score = Number(match.match_confidence);
       const sourceLink = safeUrl ? '<br><a href="' + esc(safeUrl) + '" target="_blank" rel="noopener noreferrer">فتح العمل في المصدر</a>' : "";
       const actions = canReviewMatches === true
