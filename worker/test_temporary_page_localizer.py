@@ -1,7 +1,5 @@
 import io
-import tempfile
 import unittest
-from pathlib import Path
 
 from PIL import Image
 
