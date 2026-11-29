@@ -99,7 +99,7 @@ class Supabase:
         data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
         req = Request(f"{self.url}{path}", data=data, headers=headers, method=method)
         try:
-            with urlopen(req, timeout=API_TIMEOUT) as response:
+            with _HTTP.open(req, timeout=API_TIMEOUT) as response:
                 payload = response.read()
                 return json.loads(payload) if payload else None
         except HTTPError as exc:
