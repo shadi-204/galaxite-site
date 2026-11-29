@@ -62,6 +62,33 @@ def probe(adapter: str, base_url: str) -> None:
             break
     if not public_chapter_found:
         print(f"  WARNING: {adapter} had no public chapter image found in first 3 series.")
+    if adapter == "azora":
+        known_samples = [item for item in works if "travesti" in item["title"].casefold()]
+        for sample in known_samples[:1]:
+            detail_html, _ = _request(
+                sample["url"], {"Accept": "text/html"}, max_bytes=6 * 1024 * 1024
+            )
+            detail = parse_arabic_detail(
+                detail_html.decode("utf-8", "replace"), sample["url"], adapter
+            )
+            chapter_36 = next(
+                (item for item in detail.get("chapters", []) if item["number"] == 36),
+                None,
+            )
+            if chapter_36:
+                chapter_html, _ = _request(
+                    chapter_36["url"], {"Accept": "text/html"}, max_bytes=8 * 1024 * 1024
+                )
+                result = parse_arabic_chapter(
+                    chapter_html.decode("utf-8", "replace"), chapter_36["url"], adapter
+                )
+                print(
+                    "  Azora known sample chapter 36: "
+                    + result["access_status"]
+                    + " ("
+                    + str(result["page_count"])
+                    + " public pages)"
+                )
 
     if adapter == "azora":
         import re
