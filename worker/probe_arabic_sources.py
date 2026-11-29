@@ -60,6 +60,7 @@ def probe(adapter: str, base_url: str) -> None:
 
     if adapter == "azora":
         import re
+        first_page_ids = {item["external_id"] for item in works}
         for candidate_path in (
             "/series", "/series?page=1", "/series?page=2",
             "/series/page/2", "/page/2", "/?page=3", "/?page=10",
@@ -83,6 +84,8 @@ def probe(adapter: str, base_url: str) -> None:
                     + " parsed series, "
                     + str(len(series_paths))
                     + " raw series URLs, "
+                    + str(len({item["external_id"] for item in candidate_items} - first_page_ids))
+                    + " new IDs vs page 1, "
                     + str(len(page_attrs))
                     + " pagination tags, content-type="
                     + candidate_type
