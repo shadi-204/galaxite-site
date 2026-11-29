@@ -175,33 +175,69 @@ const DEMO_USERS = [["نجم الشتاء", "najm@example.com", 990, 140, 1], ["
 const kpi = (b, s, d) => `<div class="stat"><b>${b}</b><span>${s}</span>${d ? `<small class="up">${d}</small>` : ""}</div>`;
 function demoNote() { return `<div class="warn"><b>أرقام تجريبية.</b> اللوحة ثابتة على GitHub Pages، فالأرقام دي أمثلة للشكل المقترح. بعد ربط Supabase أو Firebase وبوابة دفع (Paymob أو Stripe) هتتغذى ببياناتك الحقيقية.</div>`; }
 async function sourcesView() {
-  const workerReady = false;
+  const workerReady = true;
+  const supportedAdapters = new Set(["galaxite_json_feed", "asura_scans", "teamx_html", "azora"]);
   const host = $("#v");
   host.innerHTML = '<div class="panel"><h2>المصادر والأتمتة</h2><p class="empty">جارٍ تحميل المصادر...</p></div>';
   try {
     const db = window.GALAXITE_SUPABASE_CLIENT;
-    const [{ data: sources, error: sourceError }, { data: jobs, error: jobError }, { data: processing, error: processingError }] = await Promise.all([
+    const [
+      { data: sources, error: sourceError },
+      { data: jobs, error: jobError },
+      { data: processing, error: processingError },
+      { data: pendingMatches, error: matchError },
+      { data: canReviewMatches, error: ownerError }
+    ] = await Promise.all([
       db.from("site_content_sources").select("id,source_key,display_name,base_url,adapter_key,enabled,authorization_status,poll_interval_minutes").order("display_name"),
       db.from("site_ingestion_jobs").select("id,source_id,job_type,status,attempts,last_error,created_at").order("created_at", { ascending: false }).limit(30),
-      db.from("site_chapter_processing_jobs").select("id,chapter_id,source_id,status,total_pages,completed_pages,last_error,updated_at").order("updated_at", { ascending: false }).limit(30)
+      db.from("site_chapter_processing_jobs").select("id,chapter_id,source_id,status,total_pages,completed_pages,last_error,updated_at").order("updated_at", { ascending: false }).limit(30),
+      db.from("site_work_source_links").select("id,source_id,source_title,source_url,proposed_work_id,match_confidence,match_evidence").eq("link_status", "pending_review").not("proposed_work_id", "is", null).order("last_seen_at", { ascending: false }).limit(30),
+      db.rpc("is_owner")
     ]);
     if (sourceError) throw sourceError;
     if (jobError) throw jobError;
     if (processingError) throw processingError;
+    if (matchError) throw matchError;
+    if (ownerError) throw ownerError;
+    const candidateIds = [...new Set((pendingMatches || []).map((match) => match.proposed_work_id).filter(Boolean))];
+    let candidateWorks = [];
+    if (candidateIds.length) {
+      const { data, error } = await db.from("site_works").select("id,title").in("id", candidateIds);
+      if (error) throw error;
+      candidateWorks = data || [];
+    }
+    const candidateMap = new Map(candidateWorks.map((work) => [work.id, work]));
+    const pendingMatchesHtml = (pendingMatches || []).map((match) => {
+      const candidate = candidateMap.get(match.proposed_work_id);
+      const source = (sources || []).find((item) => item.id === match.source_id);
+      const safeUrl = /^https:\/\/(?:olympustaff\.com|azorafly\.com)(?:\/|$)/i.test(match.source_url || "") ? match.source_url : "";
+      const score = Number(match.match_confidence);
+      const sourceLink = safeUrl ? '<br><a href="' + esc(safeUrl) + '" target="_blank" rel="noopener noreferrer">فتح العمل في المصدر</a>' : "";
+      const actions = canReviewMatches === true
+        ? '<div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn pri" data-match-id="' + esc(match.id) + '" data-match-decision="confirm">نفس العمل</button><button class="btn" data-match-id="' + esc(match.id) + '" data-match-decision="reject">عمل مختلف</button></div>'
+        : "بانتظار مراجعة المالك";
+      return '<tr><td><b>' + esc(match.source_title || "—") + '</b><br><small>' + esc(source?.display_name || "مصدر") + '</small>' + sourceLink + '</td><td>' + esc(candidate?.title || "العمل المقترح لم يعد موجودًا") + '</td><td>' + (Number.isFinite(score) ? Math.round(score * 100) + "%" : "—") + '</td><td>' + actions + '</td></tr>';
+    }).join("") || '<tr><td colspan="4" class="empty">لا توجد تطابقات معلّقة.</td></tr>';
     const authLabel = { pending: "بانتظار الموافقة", authorized: "مصرح", restricted: "موقوف" };
     const jobLabel = { queued: "في الانتظار", running: "قيد التنفيذ", downloading: "جارٍ التنزيل", ocr: "استخراج النص", cleaning: "تنظيف الصور", translating: "الترجمة", typesetting: "تركيب النص", ready: "جاهز", published: "منشور", completed: "مكتمل", failed: "فشل", needs_attention: "يحتاج تدخل", cancelled: "ملغي" };
     host.innerHTML = `
       <div class="panel"><div class="top"><h2>مصادر المحتوى</h2><button class="btn pri" id="addSource">+ إضافة مصدر</button></div>
-        <p style="color:var(--mut);line-height:1.9">المصادر تُسجل هنا وتظل متوقفة. التفعيل الفعلي لن يتاح إلا بعد نشر عامل الاستيراد، وتسجيل الإذن، وإضافة عنوان المصدر. Asura مضاف كإعداد فقط ولا يتم الاتصال به.</p>
+        <p style="color:var(--mut);line-height:1.9">الموصلات المدعومة تشمل Asura وTeam-X وAzora. فعّل المصدر فقط بعد التأكد من الإذن وإضافة عنوانه. الأعمال والفصول الجديدة تُستورد كمسودات غير منشورة، ولا يظهر أي محتوى للقراء قبل مراجعة المالك ونشره.</p>
         <div class="tw"><table><thead><tr><th>المصدر</th><th>عنوان المصدر</th><th>المعالج</th><th>حالة الإذن</th><th>التفعيل</th><th>الفحص كل</th></tr></thead><tbody>
         ${(sources || []).map((source) => `<tr>
           <td><b>${esc(source.display_name)}</b><br><small dir="ltr">${esc(source.source_key)}</small></td>
           <td><input type="url" data-source-url="${esc(source.id)}" value="${esc(source.base_url || "")}" placeholder="https://..." style="min-width:180px" aria-label="عنوان المصدر"></td>
           <td dir="ltr">${esc(source.adapter_key)}</td>
           <td><select data-source-auth="${esc(source.id)}">${["pending","authorized","restricted"].map((state) => `<option value="${state}" ${source.authorization_status === state ? "selected" : ""}>${authLabel[state]}</option>`).join("")}</select></td>
-          <td><label class="sw"><input type="checkbox" data-source-enabled="${esc(source.id)}" ${source.enabled ? "checked" : ""} ${!workerReady || source.authorization_status !== "authorized" || !source.base_url ? "disabled" : ""}> مفعل</label></td>
+          <td><label class="sw"><input type="checkbox" data-source-enabled="${esc(source.id)}" ${source.enabled ? "checked" : ""} ${!workerReady || !supportedAdapters.has(source.adapter_key) || source.authorization_status !== "authorized" || !source.base_url ? "disabled" : ""}> مفعل</label></td>
           <td>${Number(source.poll_interval_minutes)} دقيقة</td>
         </tr>`).join("") || '<tr><td colspan="6" class="empty">لا توجد مصادر.</td></tr>'}
+        </tbody></table></div>
+      </div>
+      <div class="panel"><h2>تطابقات الأعمال التي تحتاج مراجعة المالك</h2>
+        <p style="color:var(--mut);line-height:1.8">عندما يكون اسم العمل قريبًا من عمل موجود، لا يتم الدمج تلقائيًا. المالك يحدد هل المصدر لنفس العمل أم لعمل مختلف.</p>
+        <div class="tw"><table><thead><tr><th>العمل من المصدر</th><th>العمل المقترح على Galaxite</th><th>الثقة</th><th>الإجراء</th></tr></thead><tbody>
+        \${pendingMatchesHtml}
         </tbody></table></div>
       </div>
       <div class="panel"><h2>آخر مهام الاستيراد</h2>
@@ -214,6 +250,26 @@ async function sourcesView() {
         ${(processing || []).map((job) => `<tr><td dir="ltr">${esc(String(job.chapter_id).slice(0, 8))}</td><td>${esc(jobLabel[job.status] || job.status)}</td><td>${Number(job.completed_pages)} / ${Number(job.total_pages)}</td><td>${esc(job.last_error || "—")}</td><td>${job.updated_at ? esc(new Date(job.updated_at).toLocaleString("ar-EG")) : "—"}</td></tr>`).join("") || '<tr><td colspan="5" class="empty">لا توجد مهام معالجة حتى الآن. عامل OCR والترجمة لم يتم تشغيله بعد.</td></tr>'}
         </tbody></table></div>
       </div>`;
+    host.onclick = async (event) => {
+      const action = event.target.closest("[data-match-decision]");
+      if (!action) return;
+      if (canReviewMatches !== true) { toast("مراجعة تطابقات الأعمال متاحة للمالك فقط."); return; }
+      action.disabled = true;
+      try {
+        const { error } = await db.rpc("review_site_work_match", {
+          p_source_link_id: action.dataset.matchId,
+          p_decision: action.dataset.matchDecision
+        });
+        if (error) throw error;
+        toast(action.dataset.matchDecision === "confirm"
+          ? "تم تأكيد أن العملين لنفس السلسلة."
+          : "تم رفض الدمج؛ سيُنشأ عمل مستقل من المصدر.");
+        sourcesView();
+      } catch (error) {
+        toast(error?.message || "تعذرت مراجعة تطابق العمل.");
+        action.disabled = false;
+      }
+    };
     $("#addSource").onclick = () => {
       modal("<h2>إضافة مصدر محتوى</h2><form id=\"source-form\"><label for=\"source-name\">اسم المصدر</label><input id=\"source-name\" required maxlength=\"80\" placeholder=\"اسم الموقع\"><label for=\"source-key\">المعرّف التقني (إنجليزي)</label><input id=\"source-key\" required maxlength=\"50\" placeholder=\"source_name\" dir=\"ltr\"><label for=\"source-adapter\">اسم المعالج</label><input id=\"source-adapter\" required maxlength=\"50\" dir=\"ltr\"><label for=\"source-url\">رابط الموقع (اختياري)</label><input id=\"source-url\" type=\"url\" placeholder=\"https://...\" dir=\"ltr\"><div class=\"err\" id=\"source-error\" role=\"alert\"></div><div class=\"acts\"><button class=\"btn pri\">إضافة مع إيقاف المصدر</button><button type=\"button\" class=\"btn\" id=\"source-cancel\">إلغاء</button></div></form>");
       $("#source-cancel").onclick = closeModal;
@@ -252,8 +308,8 @@ async function sourcesView() {
           sourcesView();
         } else if (enabled) {
           const source = sources.find((item) => item.id === enabled.dataset.sourceEnabled);
-          if (!workerReady) { enabled.checked = false; toast("عامل الاستيراد لم يتم نشره بعد؛ المصدر سيظل متوقفًا."); return; }
-          if (!source || source.authorization_status !== "authorized" || !source.base_url) { enabled.checked = false; toast("لا يمكن تفعيل المصدر قبل تسجيل الموافقة وإضافة عنوانه"); return; }
+          if (!workerReady || !source || !supportedAdapters.has(source.adapter_key)) { enabled.checked = false; toast("هذا المعالج غير مدعوم في عامل الاستيراد الحالي."); return; }
+          if (source.authorization_status !== "authorized" || !source.base_url) { enabled.checked = false; toast("لا يمكن تفعيل المصدر قبل تسجيل الموافقة وإضافة عنوانه"); return; }
           const { error } = await db.from("site_content_sources").update({ enabled: enabled.checked }).eq("id", source.id);
           if (error) throw error;
           toast(enabled.checked ? "تم تفعيل المصدر" : "تم إيقاف المصدر");
