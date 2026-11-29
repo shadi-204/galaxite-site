@@ -153,11 +153,15 @@
       if (rows.length) {
         try {
           const chapterIds = rows.map((chapter) => String(chapter.id));
-          const { data: sourceLinks, error: linksError } = await db.from("site_chapter_source_links")
-            .select("id,chapter_id,source_id,source_url,content_language,access_status,source_metadata")
-            .in("chapter_id", chapterIds);
-          if (linksError) throw linksError;
-          const links = Array.isArray(sourceLinks) ? sourceLinks : [];
+          const links = [];
+          for (let index = 0; index < chapterIds.length; index += 250) {
+            const batchIds = chapterIds.slice(index, index + 250);
+            const { data: sourceLinks, error: linksError } = await db.from("site_chapter_source_links")
+              .select("id,chapter_id,source_id,source_url,content_language,access_status,source_metadata")
+              .in("chapter_id", batchIds);
+            if (linksError) throw linksError;
+            if (Array.isArray(sourceLinks)) links.push(...sourceLinks);
+          }
           const sourceIds = [...new Set(links.map((link) => link.source_id).filter(Boolean))];
           let sources = [];
           if (sourceIds.length) {
