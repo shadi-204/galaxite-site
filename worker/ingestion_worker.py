@@ -436,7 +436,7 @@ def _discover_arabic_source(
     listings = parse_arabic_listing(raw.decode("utf-8", "replace"), listing_url, adapter)
     LOG.info("%s page %s: discovered %s series.", config["key"], page, len(listings))
 
-    works = supabase.rows("site_works", "select=id,title&limit=1000")
+    works = supabase.rows("site_works", "select=id,title,genres,description&limit=1000")
     imported = 0
     initial_chapters = max(0, min(5, int(os.getenv("ARABIC_INITIAL_CHAPTERS", "1"))))
 
@@ -449,7 +449,9 @@ def _discover_arabic_source(
             + __import__("urllib.parse", fromlist=["quote"]).quote(external_work_id, safe="")
             + "&limit=1",
         )
-        if prior_link and prior_link[0].get("link_status") == "rejected":
+        if prior_link and prior_link[0].get("link_status") in {"rejected", "pending_review"}:
+            # Never overwrite a human match decision or import chapters before
+            # the Owner resolves an ambiguous cross-source work identity.
             continue
 
         detail_raw, _ = _request(
@@ -470,7 +472,18 @@ def _discover_arabic_source(
         else:
             candidates = []
             for candidate in works:
-                result = compare_work({"title": title}, {"title": candidate.get("title") or ""})
+                result = compare_work(
+                    {
+                        "title": title,
+                        "genres": detail.get("genres") or [],
+                        "description": detail.get("description") or "",
+                    },
+                    {
+                        "title": candidate.get("title") or "",
+                        "genres": candidate.get("genres") or [],
+                        "description": candidate.get("description") or "",
+                    },
+                )
                 if result["decision"] == "auto_link":
                     work_id = candidate["id"]
                     match_result = result
