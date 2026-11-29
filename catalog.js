@@ -393,35 +393,44 @@
         .select("page_number")
         .eq("chapter_id", String(resolvedChapterId))
         .order("page_number", { ascending: true });
-      // If the public role cannot read this table, the metadata-only Edge
-      // Function below can return the safe page-number list instead.
       if (error) return null;
       return validatePageNumbers((Array.isArray(data) ? data : []).map((row) => row.page_number));
     };
 
-    let numbers = await readNumbers();
-    if ((!numbers || !numbers.length) && db.functions?.invoke) {
-      let edgeNumbers = [];
+    // Ask the Edge Function first so it can prefer a newly enabled Arabic
+    // source over an older cached Asura page list.
+    if (db.functions?.invoke) {
       for (let attempt = 0; attempt < 24; attempt += 1) {
         const result = await db.functions.invoke("refresh-chapter-images", {
           body: { chapterId: String(resolvedChapterId), metadataOnly: true }
         });
         if (!result.error && Array.isArray(result.data?.pageNumbers) && result.data.pageNumbers.length) {
-          edgeNumbers = validatePageNumbers(result.data.pageNumbers);
+          return validatePageNumbers(result.data.pageNumbers);
+        }
+        if (result.error) {
+          const status = Number(
+            result.error?.context?.status ||
+            result.error?.status ||
+            0
+          );
+          // A definitive "no public source" response must not fall back to
+          // stale page rows that may belong to a disabled source.
+          if (status === 403 || status === 422) {
+            throw new Error("chapter_source_unavailable");
+          }
           break;
         }
-        if (!result.error && result.data?.pending && attempt < 23) {
+        if (result.data?.pending && attempt < 23) {
           await new Promise((resolve) => setTimeout(resolve, 900));
           continue;
         }
         break;
       }
-      if (edgeNumbers.length) numbers = edgeNumbers;
-      else numbers = await readNumbers();
     }
 
-    if (!numbers || !numbers.length) throw new Error("chapter_pages_not_found");
-    return numbers;
+    const cachedNumbers = await readNumbers();
+    if (!cachedNumbers || !cachedNumbers.length) throw new Error("chapter_pages_not_found");
+    return cachedNumbers;
   }
 
   async function getTranslatedChapterPage(chapterId, pageNumber, signal) {
