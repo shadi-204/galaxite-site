@@ -60,7 +60,7 @@ def probe(adapter: str, base_url: str) -> None:
 
     if adapter == "azora":
         import re
-        from urllib.parse import urljoin
+        from urllib.parse import urljoin, urlparse
         first_page_ids = {item["external_id"] for item in works}
         for candidate_path in (
             "/series", "/series?page=1", "/series?page=2",
