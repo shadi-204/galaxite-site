@@ -231,7 +231,7 @@ def parse_arabic_detail(html: str, page_url: str, adapter_key: str) -> dict:
             "url": absolute,
             "access_hint": "locked" if (
                 re.search(r"(?:مدفوع|مقفل|paid|locked)", label, re.I)
-                and not re.search(r"(?:غير\\s+مدفوع|مجاني|\\bfree\\b)", label, re.I)
+                and not re.search(r"(?:غير\s+مدفوع|مجاني|\bfree\b)", label, re.I)
             ) else None,
         }
 
