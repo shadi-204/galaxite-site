@@ -113,6 +113,9 @@ class TemporaryReaderContractTests(unittest.TestCase):
     def test_translation_gateway_returns_existing_arabic_without_ocr(self):
         gateway = self.read("supabase/functions/translate-chapter-page/index.ts")
         self.assertIn('content_language=eq.ar', gateway)
+        self.assertIn('source_metadata&chapter_id=eq.', gateway)
+        self.assertIn('access_hint === "locked"', gateway)
+        self.assertIn('azoraPaid', refresh)
         self.assertIn('teamx_html: "cdn.olympustaff.com"', gateway)
         self.assertIn('azora: "storage.azorafly.com"', gateway)
         self.assertIn("return new Response(asArrayBuffer(sourceBytes)", gateway)
