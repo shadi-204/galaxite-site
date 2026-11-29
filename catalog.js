@@ -457,6 +457,16 @@
       throw error;
     }
 
+    const responseType = (response.headers.get("content-type") || "")
+      .split(";")[0].trim().toLowerCase();
+    if (["image/png", "image/jpeg", "image/webp", "image/avif"].includes(responseType)) {
+      const originalArabicBlob = await response.blob();
+      if (originalArabicBlob.size < 1 || originalArabicBlob.size > 18 * 1024 * 1024) {
+        throw new Error("translation_response_invalid");
+      }
+      return originalArabicBlob;
+    }
+
     let payload;
     try {
       payload = await response.json();
