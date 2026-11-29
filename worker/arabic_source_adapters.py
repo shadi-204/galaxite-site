@@ -22,7 +22,7 @@ SOURCE_CONFIG = {
         "key": "azora",
         "host": "azorafly.com",
         "image_hosts": {"storage.azorafly.com"},
-        "series_path": re.compile(r"^/series/([a-z0-9-]+)$", re.I),
+        "series_path": re.compile(r"^/series/([A-Za-z0-9._~!$&'()*+,;=%:@-]+)/?$", re.I),
         "chapter_path": re.compile(r"^/series/([A-Za-z0-9._~!$&'()*+,;=%:@-]+)/chapter-(\d+(?:\.\d+)?)/?$", re.I),
         "listing_path": "/series-sitemap.xml",
         "pagination": "sitemap_chunks",
