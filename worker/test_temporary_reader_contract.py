@@ -125,6 +125,13 @@ class TemporaryReaderContractTests(unittest.TestCase):
         self.assertIn("pendingMatchesHtml", admin)
         self.assertIn("إدارة المصادر متاحة للمالك فقط", admin)
 
+    def test_source_fetches_follow_only_same_host_https_redirects(self):
+        refresh = self.read("supabase/functions/refresh-chapter-images/index.ts")
+        gateway = self.read("supabase/functions/translate-chapter-page/index.ts")
+        self.assertIn("nextSourceUrl.hostname !== config.host", refresh)
+        self.assertIn("nextImageUrl.hostname !== expectedHost", gateway)
+        self.assertIn("sourceReferer", gateway)
+
     def test_reader_resolves_source_before_cached_page_numbers_and_clears_stale_pages(self):
         catalog = self.read("catalog.js")
         refresh = self.read("supabase/functions/refresh-chapter-images/index.ts")
