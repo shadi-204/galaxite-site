@@ -117,7 +117,7 @@ Deno.serve(async (req: Request) => {
 
     const { data: sourceLinks, error: linksError } = await db
       .from("site_chapter_source_links")
-      .select("id,source_id,source_url,content_language,access_status,external_chapter_id")
+      .select("id,source_id,source_url,content_language,access_status,external_chapter_id,source_metadata")
       .eq("chapter_id", chapterId);
     if (linksError) throw linksError;
 
@@ -161,7 +161,7 @@ Deno.serve(async (req: Request) => {
       const adapter = String(sourceConfig.adapter_key || "");
       const config = adapterConfig[adapter];
       if (!config) continue;
-      if (link.access_status === "locked") continue;
+      if (link.access_status === "locked" || link.source_metadata?.access_hint === "locked") continue;
 
       let source: URL;
       try { source = new URL(String(link.source_url || "")); } catch { continue; }
@@ -193,8 +193,9 @@ Deno.serve(async (req: Request) => {
 
       const urls = extractImageUrls(html, source.href, adapter);
       const visibleText = html.replace(/<[^>]*>/g, " ");
-      const locked = /فصل\s+مقفل|كوميك\s+مدفوع|فصل\s+مدفوع|يرجى\s+تسجيل\s+الدخول\s+لفتح|locked\s+chapter|paid\s+chapter/i.test(visibleText);
-      const accessStatus = urls.length ? "public" : (locked ? "locked" : "unavailable");
+      const locked = /فصل\s+مقفل|كوميك\s+مدفوع|فصل\s+مدفوع|مدفوع\s+بالكامل|يرجى\s+تسجيل\s+الدخول\s+لفتح|locked\s+chapter|paid\s+chapter/i.test(visibleText);
+      const azoraPaid = adapter === "azora" && /(?:فصل\s+مدفوع|مدفوع\s+بالكامل|\bمدفوع\b|فصل\s+مقفل|\bpaid\s+chapter\b)/i.test(visibleText);
+      const accessStatus = azoraPaid ? "locked" : (urls.length ? "public" : (locked ? "locked" : "unavailable"));
       if (link.id) {
         const { error } = await db.from("site_chapter_source_links")
           .update({
