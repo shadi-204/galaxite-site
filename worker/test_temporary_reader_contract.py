@@ -11,12 +11,12 @@ class TemporaryReaderContractTests(unittest.TestCase):
 
     def test_reader_loads_arabic_module_before_app(self):
         html = self.read("index.html")
-        self.assertIn('temporary-reader.js?v=1', html)
+        self.assertIn('temporary-reader.js?v=2', html)
         self.assertLess(html.index("temporary-reader.js"), html.index("app.js"))
 
     def test_normal_reader_does_not_render_source_page_urls(self):
         app = self.read("app.js")
-        self.assertIn("GALAXITE_INIT_TRANSLATED_READER", app)
+        self.assertIn("GALAXITE_INIT_ORIGINAL_READER", app)
         self.assertNotIn('pages.map((p) => `<img src="${esc(p)}"', app)
         self.assertNotIn("getChapterPages(w.id || slug(w)", app)
 
