@@ -420,6 +420,8 @@ def _source_page_url(source: dict[str, Any], page: int) -> str:
     if parsed.hostname not in {config["host"], "www." + config["host"]}:
         raise WorkerError("Source base URL does not match its adapter host.")
     path = config["listing_path"]
+    if config.get("pagination") == "sitemap_chunks":
+        return f"{base}{path}"
     return f"{base}{path}?page={max(1, page)}"
 
 
@@ -459,9 +461,24 @@ def _discover_arabic_source(
     page = max(1, min(500, int((job.get("payload") or {}).get("page") or 1)))
     refresh_existing = os.getenv("ARABIC_REFRESH_EXISTING", "0") == "1"
     listing_url = _source_page_url(source, page)
-    raw, _ = _request(listing_url, {"Accept": "text/html"}, max_bytes=5 * 1024 * 1024)
-    listings = parse_arabic_listing(raw.decode("utf-8", "replace"), listing_url, adapter)
-    LOG.info("%s page %s: discovered %s series.", config["key"], page, len(listings))
+    raw, _ = _request(
+        listing_url,
+        {"Accept": "text/html,application/xml,text/xml"},
+        max_bytes=8 * 1024 * 1024,
+    )
+    all_listings = parse_arabic_listing(raw.decode("utf-8", "replace"), listing_url, adapter)
+    sitemap_total_pages = None
+    if config.get("pagination") == "sitemap_chunks":
+        batch_size = max(1, min(100, int(config.get("batch_size", 20))))
+        sitemap_total_pages = max(1, (len(all_listings) + batch_size - 1) // batch_size)
+        start_index = (page - 1) * batch_size
+        listings = all_listings[start_index:start_index + batch_size]
+    else:
+        listings = all_listings
+    LOG.info(
+        "%s page %s: processing %s of %s series.",
+        config["key"], page, len(listings), len(all_listings),
+    )
 
     works = supabase.rows("site_works", "select=id,title,genres,description&limit=1000")
     imported = 0
@@ -714,6 +731,7 @@ def _discover_arabic_source(
         min(
             int(config.get("max_pages", 150)),
             int(os.getenv("ARABIC_CATALOG_MAX_PAGES", "150")),
+            sitemap_total_pages if sitemap_total_pages is not None else int(config.get("max_pages", 150)),
         ),
     )
     if listings and page < max_pages:
