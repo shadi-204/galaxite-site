@@ -690,12 +690,12 @@ def _discover(supabase: Supabase, source: dict[str, Any], job: dict[str, Any]) -
             "genres": item.get("genres", []) if isinstance(item.get("genres", []), list) else [],
             "description": str(item.get("description", ""))[:5000],
             "cover_url": item.get("cover_url"),
-            "is_published": False,
         }
         if existing:
             work_id = existing[0]["id"]
             supabase.update("site_works", "id=eq." + work_id, fields)
         else:
+            fields["is_published"] = False
             work_id = supabase.insert("site_works", fields)["id"]
         for chapter in item.get("chapters", []):
             number = chapter["number"]
@@ -804,17 +804,38 @@ def _fetch_chapter(supabase: Supabase, source: dict[str, Any], job: dict[str, An
 
 
 def schedule_discovery(supabase: Supabase) -> None:
-    """Queue periodic discovery for each enabled, authorized JSON feed."""
+    """Queue periodic discovery once per enabled, authorized source."""
     sources = supabase.rows(
         "site_content_sources",
-        "select=id,adapter_key,enabled,authorization_status,poll_interval_minutes&enabled=eq.true&authorization_status=eq.authorized&adapter_key=in.(galaxite_json_feed,asura_scans,teamx_html,azora)",
+        "select=id,source_key,adapter_key,enabled,authorization_status,poll_interval_minutes&enabled=eq.true&authorization_status=eq.authorized&adapter_key=in.(galaxite_json_feed,asura_scans,teamx_html,azora)",
     )
+    # Legacy databases can contain multiple source rows for the same adapter.
+    # Keep all distinct JSON feeds, but schedule only one canonical row for
+    # each built-in catalogue adapter to prevent duplicate imports.
+    canonical_keys = {
+        "asura_scans": "asura_scans",
+        "teamx_html": "teamx",
+        "azora": "azora",
+    }
+    selected = []
+    builtins = {}
+    for source in sources:
+        adapter = source.get("adapter_key")
+        if adapter == "galaxite_json_feed":
+            selected.append(source)
+            continue
+        if adapter not in canonical_keys:
+            continue
+        current = builtins.get(adapter)
+        if current is None or source.get("source_key") == canonical_keys[adapter]:
+            builtins[adapter] = source
+    selected.extend(builtins.values())
     now = datetime.now(timezone.utc)
     LOG.info("Enabled authorized ingestion sources: %s", [
-        {"key": source.get("adapter_key"), "id": source.get("id")}
-        for source in sources
+        {"key": source.get("adapter_key"), "source_key": source.get("source_key"), "id": source.get("id")}
+        for source in selected
     ])
-    for source in sources:
+    for source in selected:
         interval = max(5, min(1440, int(source.get("poll_interval_minutes") or 60)))
         cutoff = (now - timedelta(minutes=interval)).isoformat()
         query = urlencode({
