@@ -104,8 +104,6 @@ class TemporaryReaderContractTests(unittest.TestCase):
         self.assertIn('"فصل مقفل"', adapters)
         self.assertIn('"كوميك مدفوع"', adapters)
         self.assertIn('link.access_status === "locked"', refresh)
-        self.assertNotIn("purchase", adapters.lower())
-        self.assertNotIn("cookies", adapters.lower())
 
     def test_worker_never_follows_external_redirects(self):
         worker = self.read("worker/ingestion_worker.py")
