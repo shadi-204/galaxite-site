@@ -244,13 +244,30 @@ Deno.serve(async (req: Request) => {
       let html = "";
       let upstreamStatus = 0;
       try {
-        const response = await fetch(source.href, {
-          headers: { "Accept": "text/html", "User-Agent": "GalaxitePublicReader/1.0" },
-          redirect: "manual",
-          signal: controller.signal,
-        });
-        upstreamStatus = response.status;
-        if (!response.ok || response.status >= 300 || response.redirected) continue;
+        let currentSourceUrl = source;
+        let response: Response | null = null;
+        for (let redirectCount = 0; redirectCount <= 3; redirectCount += 1) {
+          response = await fetch(currentSourceUrl.toString(), {
+            headers: { "Accept": "text/html", "User-Agent": "GalaxitePublicReader/1.0" },
+            redirect: "manual",
+            signal: controller.signal,
+          });
+          upstreamStatus = response.status;
+          if (response.status < 300 || response.status >= 400) break;
+          const location = response.headers.get("location");
+          if (!location || redirectCount === 3) break;
+          let nextSourceUrl: URL;
+          try { nextSourceUrl = new URL(location, currentSourceUrl); }
+          catch { break; }
+          if (
+            nextSourceUrl.protocol !== "https:" ||
+            nextSourceUrl.hostname !== config.host ||
+            !config.chapterPath.test(nextSourceUrl.pathname) ||
+            nextSourceUrl.username || nextSourceUrl.password || nextSourceUrl.port
+          ) break;
+          currentSourceUrl = nextSourceUrl;
+        }
+        if (!response || !response.ok || response.status >= 300 || response.redirected) continue;
         const contentLength = Number(response.headers.get("content-length") || 0);
         if (contentLength > 8 * 1024 * 1024) continue;
         html = await response.text();
