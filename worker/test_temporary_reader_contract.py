@@ -98,6 +98,15 @@ class TemporaryReaderContractTests(unittest.TestCase):
         self.assertIn("_discover_arabic_source", worker)
         self.assertIn('authorization_status") != "authorized"', worker)
 
+    def test_admin_has_owner_only_source_controls_and_match_review(self):
+        admin = self.read("admin.js")
+        self.assertIn("const workerReady = true", admin)
+        self.assertIn('new Set(["galaxite_json_feed", "asura_scans", "teamx_html", "azora"])', admin)
+        self.assertIn('db.rpc("is_owner")', admin)
+        self.assertIn('db.rpc("review_site_work_match"', admin)
+        self.assertIn("pendingMatchesHtml", admin)
+        self.assertIn("إدارة المصادر متاحة للمالك فقط", admin)
+
     def test_paid_arabic_chapters_are_not_unlocked_or_fetched(self):
         adapters = self.read("worker/arabic_source_adapters.py")
         refresh = self.read("supabase/functions/refresh-chapter-images/index.ts")
