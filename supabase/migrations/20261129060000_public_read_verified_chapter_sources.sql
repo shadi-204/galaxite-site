@@ -1,6 +1,9 @@
 -- Allow the public reader to discover only verified language variants attached
 -- to published works, from enabled and explicitly authorized sources.
 
+alter table public.site_content_sources enable row level security;
+alter table public.site_chapter_source_links enable row level security;
+
 drop policy if exists "Public can read active content sources" on public.site_content_sources;
 create policy "Public can read active content sources"
 on public.site_content_sources
