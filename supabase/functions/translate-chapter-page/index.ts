@@ -306,11 +306,12 @@ Deno.serve(async (request: Request) => {
     // public page bytes directly through this gateway; do not spend OCR/R2
     // resources translating Arabic dialogue again.
     const sourceLinks = await databaseRequest(
-      "site_chapter_source_links?select=source_id,content_language,access_status&chapter_id=eq."
+      "site_chapter_source_links?select=source_id,content_language,access_status,source_metadata&chapter_id=eq."
         + encodeURIComponent(chapterId) + "&content_language=eq.ar&access_status=eq.public"
     );
     const arabicLinks = Array.isArray(sourceLinks) ? sourceLinks : [];
     for (const link of arabicLinks) {
+      if (link.source_metadata?.access_hint === "locked") continue;
       const sourceRows = await databaseRequest(
         "site_content_sources?select=adapter_key,enabled,authorization_status&id=eq."
           + encodeURIComponent(link.source_id) + "&limit=1"
