@@ -509,12 +509,22 @@ def _discover_arabic_source(
             continue
         force_new_work = bool(prior_link and prior_link[0].get("link_status") == "rejected")
 
-        detail_raw, _ = _request(
-            entry["url"], {"Accept": "text/html"}, max_bytes=6 * 1024 * 1024
-        )
-        detail = parse_arabic_detail(
-            detail_raw.decode("utf-8", "replace"), entry["url"], adapter
-        )
+        try:
+            detail_raw, _ = _request(
+                entry["url"], {"Accept": "text/html"}, max_bytes=6 * 1024 * 1024
+            )
+            detail = parse_arabic_detail(
+                detail_raw.decode("utf-8", "replace"), entry["url"], adapter
+            )
+        except WorkerError as exc:
+            message = str(exc)
+            if any(code in message for code in ("403", "404", "410")):
+                LOG.warning("Skipping unavailable %s work %s: %s", adapter, external_work_id, message)
+                continue
+            raise
+        except (ValueError, UnicodeError) as exc:
+            LOG.warning("Skipping malformed %s work %s: %s", adapter, external_work_id, exc)
+            continue
         title = str(detail.get("title") or entry["title"]).strip()[:300]
         if not title:
             continue
