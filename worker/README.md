@@ -164,3 +164,12 @@ Run its lightweight tests (Pillow, NumPy, and headless OpenCV; no model download
 python -m pip install Pillow
 python -m unittest discover -s worker -p 'test_*.py'
 ```
+
+### Temporary page localization pipeline (not yet connected to the live reader)
+
+- `temporary_translation.py` translates OCR regions with preinstalled Argos language packs only: English → Arabic, or Korean → English → Arabic. It never downloads models and rejects low-confidence or untranslated regions.
+- `temporary_page_localizer.py` composes OCR → translation → LaMa cleanup → BubblePop bubble matching → Arabic lettering for one page. Intermediate files live only inside a temporary directory that is removed after the request; the result is returned as WEBP bytes and is not uploaded or persisted by this module.
+- The caller must hold the returned bytes only in a short-lived response/cache layer. It must not fall back to the original page when processing fails.
+- This is a tested worker-side pipeline component, **not a deployed HTTP endpoint and not yet wired into the browser reader**. The current static reader still uses the existing signed page-image URLs. A private request/response worker and its short-lived cache integration are still required before Arabic can appear automatically when a reader opens a chapter.
+- The worker requires the optional OCR, translation, LaMa, BubblePop, and Arabic-font dependencies/models described above. Missing packs, models, RAQM, bubble matches, or fitting space must fail closed rather than display foreign dialogue as if it were Arabic.
+
