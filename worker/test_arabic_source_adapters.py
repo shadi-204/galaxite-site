@@ -112,6 +112,17 @@ class ArabicSourceAdapterTests(unittest.TestCase):
         )
         self.assertEqual(detail["chapters"][0]["access_hint"], "locked")
 
+    def test_azora_explicitly_unpaid_chapter_is_not_marked_locked(self):
+        detail = parse_arabic_detail(
+            """
+            <meta property="og:title" content="Sample Work">
+            <a href="/series/sample-work/chapter-36">الفصل 36 غير مدفوع</a>
+            """,
+            "https://azorafly.com/series/sample-work",
+            "azora",
+        )
+        self.assertIsNone(detail["chapters"][0]["access_hint"])
+
     def test_azora_paid_chapter_preview_images_are_still_locked(self):
         result = parse_arabic_chapter(
             """
