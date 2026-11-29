@@ -123,7 +123,8 @@ def probe(adapter: str, base_url: str) -> None:
                                 print("    js route:", snippet[:200])
                         except Exception as exc:
                             print("    js asset skipped:", str(exc))
-                if "sitemap" in candidate_path and "<loc>" in candidate_text:
+                if "sitemap" in candidate_path:
+                    print("    sitemap head:", candidate_text[:500].replace("\\n", " "))
                     sitemap_urls = re.findall(r"<loc>\s*(https://azorafly\.com/series/[^<]+)</loc>", candidate_text, re.I)
                     print("    sitemap series URLs:", len(sitemap_urls))
             except Exception as exc:
