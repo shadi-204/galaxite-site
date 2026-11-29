@@ -329,6 +329,7 @@ def _discover_asura(supabase: Supabase, source: dict[str, Any], job: dict[str, A
                         "allowed_image_hosts": ["cdn.asurascans.com"],
                     },
                 })
+        _refresh_work_chapter_count(supabase, str(work_id))
         imported += 1
 
     LOG.info("Asura page %s: imported %s/%s works with full chapter metadata.", page, imported, len(listings))
@@ -419,6 +420,18 @@ def _source_page_url(source: dict[str, Any], page: int) -> str:
         raise WorkerError("Source base URL does not match its adapter host.")
     path = config["listing_path"]
     return f"{base}{path}?page={max(1, page)}"
+
+
+def _refresh_work_chapter_count(supabase: Supabase, work_id: str) -> None:
+    rows = supabase.rows(
+        "site_chapters",
+        f"select=id&work_id=eq.{work_id}&limit=1000",
+    )
+    supabase.update(
+        "site_works",
+        "id=eq." + str(work_id),
+        {"chapter_count": len(rows)},
+    )
 
 
 def _mark_job_completed(supabase: Supabase, job_id: str) -> None:
@@ -651,6 +664,7 @@ def _discover_arabic_source(
                     },
                 )
 
+        _refresh_work_chapter_count(supabase, str(work_id))
         if initial_chapters and chapter_items:
             for chapter in chapter_items[-initial_chapters:]:
                 if chapter.get("access_hint") == "locked":
@@ -740,6 +754,7 @@ def _discover(supabase: Supabase, source: dict[str, Any], job: dict[str, Any]) -
                         "external_work_id": str(work_id), "external_chapter_id": str(chapter_id),
                         "payload": payload,
                     })
+        _refresh_work_chapter_count(supabase, str(work_id))
     supabase.update("site_ingestion_jobs", "id=eq." + job["id"], {"status": "completed", "completed_at": datetime.now(timezone.utc).isoformat(), "last_error": None, "locked_at": None, "locked_by": None})
 
 
