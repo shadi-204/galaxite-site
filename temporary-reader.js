@@ -38,7 +38,7 @@
     host.replaceChildren(box);
   }
 
-  window.GALAXITE_INIT_TRANSLATED_READER = function (work, chapterNumber, pageBox, sourceLinkId = "", language = "ar") {
+  window.GALAXITE_INIT_ORIGINAL_READER = function (work, chapterNumber, pageBox, sourceLinkId = "", language = "ar") {
     let disposed = false;
     let retryUsed = false;
     const chapterNum = Number(chapterNumber);
