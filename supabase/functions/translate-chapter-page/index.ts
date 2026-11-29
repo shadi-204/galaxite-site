@@ -345,6 +345,12 @@ Deno.serve(async (request: Request) => {
             headers: { "Accept": "image/avif,image/webp,image/png,image/jpeg" },
           });
         } else {
+          const processingRows = await databaseRequest(
+            "site_chapter_processing_jobs?select=source_id&chapter_id=eq."
+              + encodeURIComponent(chapterId) + "&limit=1"
+          );
+          const processing = Array.isArray(processingRows) ? processingRows[0] : null;
+          if (!processing || String(processing.source_id || "") !== String(link.source_id)) continue;
           const objectPath = encodeStorageObjectPath(String(page.storage_path));
           if (!String(page.storage_path).startsWith(chapterId + "/")) {
             return json(403, "storage_path_not_allowed", headers);
