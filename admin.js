@@ -198,7 +198,7 @@ function render() {
       <header class="topbar">
         <div class="topbar-main">
           <button class="icon-btn menu-toggle" id="menu-toggle" type="button" aria-label="فتح القائمة">☰</button>
-          <div><h1>${titles[view] || "لوحة الإدارة"}</h1><p>إدارة Galaxite من مكان واحد</p></div>
+          <div class="topbar-heading"><h1>${titles[view] || "لوحة الإدارة"}</h1><p>إدارة Galaxite من مكان واحد</p></div>
         </div>
         <div class="topbar-actions">
           <span class="owner-chip"><i>✦</i><span>Owner</span></span>

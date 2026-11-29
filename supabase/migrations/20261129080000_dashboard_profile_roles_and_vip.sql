@@ -93,7 +93,7 @@ begin
   from public.profiles p
   where p.id = (select auth.uid());
 
-  if actor_role <> 'owner' then
+  if actor_role is distinct from 'owner' then
     raise exception 'Owner permission required' using errcode = '42501';
   end if;
   if vip_days < 0 or vip_days > 365 then

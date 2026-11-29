@@ -166,3 +166,7 @@ body.dash-collapsed .desktop-collapse{display:none}
 @media(prefers-reduced-motion:reduce){
  .side{transition:none}
 }
+
+@media(max-width:760px){
+  body.dash-collapsed .side{width:min(86vw,300px)}
+}

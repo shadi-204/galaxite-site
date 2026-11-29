@@ -110,7 +110,7 @@ const PROFILE_COLUMNS = "username,display_name,bio,role,vip_until,avatar_key,cre
 function profileFromRow(row, email, fallback = {}) {
   return {
     ...blank(email, fallback.name), ...fallback, email,
-    name: row?.display_name ?? fallback.name ?? String(email).split("@")[0],
+    name: String(row?.display_name || fallback.name || String(email).split("@")[0]).trim(),
     username: row?.username ?? "", bio: row?.bio ?? "",
     avatar: AVATARS.includes(row?.avatar_key) ? row.avatar_key : (fallback.avatar || AVATARS[0]),
     role: row?.role || "user",
