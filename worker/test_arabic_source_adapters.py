@@ -140,6 +140,18 @@ class ArabicSourceAdapterTests(unittest.TestCase):
         )
         self.assertIsNone(detail["chapters"][0]["access_hint"])
 
+    def test_azora_explicitly_unpaid_chapter_page_remains_public(self):
+        result = parse_arabic_chapter(
+            """
+            <p>الفصل 36 غير مدفوع</p>
+            <img alt="page 1" src="https://storage.azorafly.com/chapters/sample/page-1.webp">
+            """,
+            "https://azorafly.com/series/sample-work/chapter-36",
+            "azora",
+        )
+        self.assertEqual(result["access_status"], "public")
+        self.assertEqual(result["page_count"], 1)
+
     def test_azora_paid_chapter_preview_images_are_still_locked(self):
         result = parse_arabic_chapter(
             """
