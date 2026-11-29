@@ -243,8 +243,8 @@ Deno.serve(async (req: Request) => {
       const timeout = setTimeout(() => controller.abort(), 18000);
       let html = "";
       let upstreamStatus = 0;
+      let currentSourceUrl = source;
       try {
-        let currentSourceUrl = source;
         let response: Response | null = null;
         for (let redirectCount = 0; redirectCount <= 3; redirectCount += 1) {
           response = await fetch(currentSourceUrl.toString(), {
