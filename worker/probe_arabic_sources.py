@@ -97,7 +97,7 @@ def probe(adapter: str, base_url: str) -> None:
         for candidate_path in (
             "/", "/series", "/series?page=1", "/series?page=2",
             "/series/page/2", "/page/2", "/?page=3", "/?page=10",
-            "/?page=49", "/sitemap.xml", "/sitemap_index.xml",
+            "/?page=49", "/sitemap.xml", "/series-sitemap.xml", "/sitemap_index.xml",
             "/wp-sitemap.xml",
         ):
             candidate_url = base_url.rstrip("/") + candidate_path
