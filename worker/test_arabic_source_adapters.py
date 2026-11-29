@@ -59,6 +59,20 @@ class ArabicSourceAdapterTests(unittest.TestCase):
         self.assertEqual(len(detail["chapters"]), 2)
         self.assertTrue(detail["cover_url"].startswith("https://storage.azorafly.com/"))
 
+    def test_azora_public_og_cover_on_site_host_is_accepted(self):
+        detail = parse_arabic_detail(
+            """
+            <meta property="og:title" content="Golden Chevalier">
+            <meta property="og:image" content="https://azorafly.com/api/og-image/series/golden-chevalier/cover.webp">
+            """,
+            "https://azorafly.com/series/golden-chevalier",
+            "azora",
+        )
+        self.assertEqual(
+            detail["cover_url"],
+            "https://azorafly.com/api/og-image/series/golden-chevalier/cover.webp",
+        )
+
     def test_azora_free_chapter_is_public_only_when_page_images_exist(self):
         result = parse_arabic_chapter(
             """
