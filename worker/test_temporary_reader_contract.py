@@ -113,6 +113,7 @@ class TemporaryReaderContractTests(unittest.TestCase):
         self.assertIn('"فصل مقفل"', adapters)
         self.assertIn('"كوميك مدفوع"', adapters)
         self.assertIn('link.access_status === "locked"', refresh)
+        self.assertIn("azoraPaid", refresh)
 
     def test_worker_never_follows_external_redirects(self):
         worker = self.read("worker/ingestion_worker.py")
@@ -124,7 +125,6 @@ class TemporaryReaderContractTests(unittest.TestCase):
         self.assertIn('content_language=eq.ar', gateway)
         self.assertIn('source_metadata&chapter_id=eq.', gateway)
         self.assertIn('access_hint === "locked"', gateway)
-        self.assertIn('azoraPaid', refresh)
         self.assertIn('teamx_html: "cdn.olympustaff.com"', gateway)
         self.assertIn('azora: "storage.azorafly.com"', gateway)
         self.assertIn("return new Response(asArrayBuffer(sourceBytes)", gateway)
