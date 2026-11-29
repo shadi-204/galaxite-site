@@ -30,7 +30,7 @@ def probe(adapter: str, base_url: str) -> None:
         raise RuntimeError(f"{adapter} returned no parseable series on page 1")
 
     public_chapter_found = False
-    for entry in works[:5]:
+    for entry in works[:3]:
         detail_html, _ = _request(
             entry["url"], {"Accept": "text/html"}, max_bytes=6 * 1024 * 1024
         )
@@ -39,7 +39,7 @@ def probe(adapter: str, base_url: str) -> None:
         )
         chapters = detail.get("chapters") or []
         print(f"  {entry['title']}: {len(chapters)} chapter links")
-        for chapter in reversed(chapters[-5:]):
+        for chapter in reversed(chapters[-3:]):
             if chapter.get("access_hint") == "locked":
                 print(f"    {chapter['title']}: locked hint")
                 continue
@@ -56,7 +56,7 @@ def probe(adapter: str, base_url: str) -> None:
         if public_chapter_found:
             break
     if not public_chapter_found:
-        print(f"  WARNING: {adapter} had no public chapter image found in first 5 series.")
+        print(f"  WARNING: {adapter} had no public chapter image found in first 3 series.")
 
     page_two_url = base_url.rstrip("/") + config["listing_path"] + "?page=2"
     try:
