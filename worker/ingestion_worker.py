@@ -603,7 +603,7 @@ def _discover_arabic_source(
             external_chapter_id = f"{external_work_id}:{chapter['external_id']}"
             existing_chapter_link = supabase.rows(
                 "site_chapter_source_links",
-                "select=id,access_status&chapter_id=eq." + str(chapter_id)
+                "select=id,access_status,source_metadata&chapter_id=eq." + str(chapter_id)
                 + "&source_id=eq." + str(source["id"]) + "&limit=1",
             )
             source_link_fields = {
@@ -633,7 +633,15 @@ def _discover_arabic_source(
                     {
                         "source_url": chapter["url"],
                         "source_metadata": source_link_fields["source_metadata"],
-                        **({"access_status": "locked"} if chapter.get("access_hint") == "locked" else {}),
+                        **(
+                            {"access_status": "locked"}
+                            if chapter.get("access_hint") == "locked"
+                            else (
+                                {"access_status": "unknown"}
+                                if (existing_chapter_link[0].get("source_metadata") or {}).get("access_hint") == "locked"
+                                else {}
+                            )
+                        ),
                         "last_verified_at": datetime.now(timezone.utc).isoformat(),
                     },
                 )
