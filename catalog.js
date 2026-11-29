@@ -360,8 +360,171 @@
     }
   }
 
+  async function getChapterPageNumbers(workId, chapterNumber, chapterId = null) {
+    const db = await getClient();
+    if (!db) throw new Error("catalog_unavailable");
+
+    let resolvedChapterId = chapterId;
+    if (!resolvedChapterId) {
+      const { data: chapter, error } = await db.from("site_chapters")
+        .select("id,is_published")
+        .eq("work_id", String(workId))
+        .eq("chapter_number", Number(chapterNumber))
+        .maybeSingle();
+      if (error || !chapter?.is_published) throw new Error("published_chapter_not_found");
+      resolvedChapterId = chapter.id;
+    }
+
+    const validatePageNumbers = (values) => {
+      const numbers = (Array.isArray(values) ? values : [])
+        .map((value) => Number(value))
+        .sort((a, b) => a - b);
+      if (
+        numbers.length > 200 ||
+        numbers.some((number, index) => !Number.isSafeInteger(number) || number !== index + 1)
+      ) {
+        throw new Error("chapter_page_order_invalid");
+      }
+      return numbers;
+    };
+
+    const readNumbers = async () => {
+      const { data, error } = await db.from("site_chapter_pages")
+        .select("page_number")
+        .eq("chapter_id", String(resolvedChapterId))
+        .order("page_number", { ascending: true });
+      if (error) return null;
+      return validatePageNumbers((Array.isArray(data) ? data : []).map((row) => row.page_number));
+    };
+
+    // Ask the Edge Function first so it can prefer a newly enabled Arabic
+    // source over an older cached Asura page list.
+    if (db.functions?.invoke) {
+      for (let attempt = 0; attempt < 24; attempt += 1) {
+        const result = await db.functions.invoke("refresh-chapter-images", {
+          body: { chapterId: String(resolvedChapterId), metadataOnly: true }
+        });
+        if (!result.error && Array.isArray(result.data?.pageNumbers) && result.data.pageNumbers.length) {
+          return validatePageNumbers(result.data.pageNumbers);
+        }
+        if (result.error) {
+          const status = Number(
+            result.error?.context?.status ||
+            result.error?.status ||
+            0
+          );
+          // A definitive "no public source" response must not fall back to
+          // stale page rows that may belong to a disabled source.
+          if (status === 403 || status === 422) {
+            throw new Error("chapter_source_unavailable");
+          }
+          break;
+        }
+        if (result.data?.pending && attempt < 23) {
+          await new Promise((resolve) => setTimeout(resolve, 900));
+          continue;
+        }
+        break;
+      }
+    }
+
+    const cachedNumbers = await readNumbers();
+    if (!cachedNumbers || !cachedNumbers.length) throw new Error("chapter_pages_not_found");
+    return cachedNumbers;
+  }
+
+  async function getTranslatedChapterPage(chapterId, pageNumber, signal) {
+    const config = window.AUTH_CONFIG?.supabase;
+    if (!config?.url || !config?.anonKey) throw new Error("translation_not_configured");
+    if (typeof chapterId !== "string" || !chapterId) throw new Error("chapter_id_missing");
+    const number = Number(pageNumber);
+    if (!Number.isSafeInteger(number) || number < 1 || number > 200) {
+      throw new Error("invalid_page_number");
+    }
+
+    const endpoint = config.url.replace(new RegExp("/+$"), "") + "/functions/v1/translate-chapter-page";
+    const response = await fetch(endpoint, {
+      method: "POST",
+      mode: "cors",
+      credentials: "omit",
+      cache: "no-store",
+      referrerPolicy: "no-referrer",
+      signal,
+      headers: {
+        "apikey": config.anonKey,
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+      },
+      body: JSON.stringify({ chapterId, pageNumber: number }),
+    });
+    if (!response.ok) {
+      let code = "translation_page_unavailable";
+      try {
+        const payload = await response.json();
+        if (typeof payload?.error === "string") code = payload.error;
+      } catch { /* The status remains the fallback signal. */ }
+      const error = new Error(code);
+      error.code = code;
+      error.status = response.status;
+      const retryAfterSeconds = Number(response.headers.get("Retry-After"));
+      error.retryAfterMs = Number.isFinite(retryAfterSeconds)
+        ? Math.max(0, Math.min(15000, retryAfterSeconds * 1000))
+        : 0;
+      throw error;
+    }
+
+    const responseType = (response.headers.get("content-type") || "")
+      .split(";")[0].trim().toLowerCase();
+    if (["image/png", "image/jpeg", "image/webp", "image/avif"].includes(responseType)) {
+      const originalArabicBlob = await response.blob();
+      if (originalArabicBlob.size < 1 || originalArabicBlob.size > 18 * 1024 * 1024) {
+        throw new Error("translation_response_invalid");
+      }
+      return originalArabicBlob;
+    }
+
+    let payload;
+    try {
+      payload = await response.json();
+    } catch {
+      throw new Error("translation_response_invalid");
+    }
+    let signedUrl;
+    try {
+      signedUrl = new URL(payload?.imageUrl);
+    } catch {
+      throw new Error("translation_url_invalid");
+    }
+    if (
+      signedUrl.protocol !== "https:" ||
+      !(/^[a-f0-9]{32}\.r2\.cloudflarestorage\.com$/i).test(signedUrl.hostname) ||
+      signedUrl.username || signedUrl.password || signedUrl.port || signedUrl.hash ||
+      !/^\/[a-z0-9][a-z0-9-]{1,61}[a-z0-9]\/translated\/v1\//.test(signedUrl.pathname) ||
+      !signedUrl.searchParams.has("X-Amz-Signature") ||
+      !signedUrl.searchParams.has("X-Amz-Credential") ||
+      signedUrl.searchParams.get("X-Amz-Expires") !== "300"
+    ) throw new Error("translation_url_invalid");
+
+    const imageResponse = await fetch(signedUrl.toString(), {
+      method: "GET",
+      mode: "cors",
+      credentials: "omit",
+      cache: "no-store",
+      referrerPolicy: "no-referrer",
+      signal,
+    });
+    if (!imageResponse.ok) throw new Error("translation_image_unavailable");
+    const blob = await imageResponse.blob();
+    if (blob.type.toLowerCase().split(";")[0].trim() !== "image/webp" ||
+        blob.size < 1 || blob.size > 24 * 1024 * 1024) {
+      throw new Error("translation_response_invalid");
+    }
+    return blob;
+  }
+
   window.GALAXITE_DB_CATALOG = {
     refresh, getLatestChapters, getWorkLatestChapters, getChapterPages,
+    getChapterPages, getChapterPageNumbers, getTranslatedChapterPage,
     getCachedWorkChapters, getWorkChapters, refreshWorkChapters
   };
 

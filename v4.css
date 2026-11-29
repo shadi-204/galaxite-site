@@ -1004,3 +1004,63 @@ body.gx-home-page .stat3 b {
   direction: ltr;
   unicode-bidi: isolate;
 }
+
+ 
+/* Ephemeral Arabic-only reader. Source page URLs never enter the reader DOM. */
+.pages .gx-translated-page {
+  width: 100%;
+  min-height: 280px;
+  margin: 0 auto 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.pages .gx-translated-page img {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  background: transparent;
+  object-fit: contain;
+}
+.pages .gx-page-loading,
+.pages .gx-page-error,
+.pages .gx-reader-state {
+  width: min(100%, 760px);
+  min-height: 280px;
+  margin: 12px auto;
+  padding: 28px 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  text-align: center;
+  color: var(--mut);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  line-height: 1.9;
+}
+.pages .gx-page-loading::before {
+  content: "";
+  width: 30px;
+  height: 30px;
+  border: 3px solid var(--line);
+  border-top-color: var(--acc);
+  border-radius: 50%;
+  animation: gx-ocr-spin .9s linear infinite;
+}
+.pages .gx-page-error b,
+.pages .gx-reader-state b { color: var(--txt); }
+.pages .gx-page-error p,
+.pages .gx-reader-state p { margin: 0; }
+.pages .gx-page-error button { margin-top: 4px; }
+@keyframes gx-ocr-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .pages .gx-page-loading::before { animation: none; }
+}

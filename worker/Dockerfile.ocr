@@ -1,0 +1,27 @@
+FROM python:3.11-slim
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1 \
+    GALAXITE_OCR_BIND=0.0.0.0 \
+    GALAXITE_OCR_PORT=7860 \
+    GALAXITE_OCR_MAX_CONCURRENT=1
+
+WORKDIR /app
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+       fontconfig fonts-noto-core fonts-noto-cjk libraqm0 libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY worker/requirements-ocr-runtime.txt /app/requirements-ocr-runtime.txt
+RUN python -m pip install --upgrade pip \
+    && python -m pip install -r /app/requirements-ocr-runtime.txt
+RUN argospm update \\
+    && argospm install translate-ko_en \\
+    && argospm install translate-en_ar
+
+COPY worker /app/worker
+
+EXPOSE 7860
+CMD ["python", "-m", "worker.temporary_ocr_api"]

@@ -5,6 +5,7 @@ on:
     branches:
       - backup/pre-galaxite-overhaul-2026-11-28
       - galaxite-preview
+      - feature/temporary-ocr-reader
   workflow_dispatch:
 
 permissions:
@@ -25,13 +26,26 @@ jobs:
       - name: Validate JavaScript, HTML assets, service worker, and public configuration
         run: node scripts/validate-galaxite.mjs
 
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Type-check Supabase Edge Functions
+        run: deno check supabase/functions/refresh-chapter-images/index.ts supabase/functions/translate-chapter-page/index.ts
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
 
+      - name: Probe Team-X and Azora public adapters (read-only)
+        continue-on-error: true
+        run: python worker/probe_arabic_sources.py
+
       - name: Validate OCR worker source and unit tests
         run: |
+          python -m pip install "Pillow>=10,<13" "numpy>=1.26,<3" "opencv-python-headless>=4.8,<5"
           python -m compileall -q worker
           python -m unittest discover -s worker -p "test_*.py" -v
 

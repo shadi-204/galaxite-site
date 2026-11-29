@@ -1,0 +1,5 @@
+[functions.translate-chapter-page]
+# This function serves published chapters publicly. It performs its own public-key,
+# publication, allowlist, and database-backed rate-limit checks before using the
+# private worker token. Do not require a user JWT for public reader traffic.
+verify_jwt = false

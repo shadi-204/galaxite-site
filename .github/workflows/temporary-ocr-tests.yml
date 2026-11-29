@@ -1,0 +1,276 @@
+name: Temporary OCR pipeline tests
+
+on:
+  push:
+    branches:
+      - feature/temporary-ocr-reader
+  pull_request:
+    branches:
+      - feature/temporary-ocr-reader
+  workflow_dispatch:
+    inputs:
+      run_real_model_smoke:
+        description: "Download model weights temporarily and run the synthetic OCR integration test"
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: temporary-ocr-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Arabic test font
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-core
+      - name: Install lightweight test dependencies
+        run: python -m pip install --disable-pip-version-check -r worker/requirements-ocr-providers.txt
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+      - name: Apply and verify temporary OCR rate-limit migration
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;"
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261128195000_temporary_ocr_gateway_rate_limits.sql
+          RATE_RESULTS=$(psql -qAt -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SET ROLE service_role; SELECT public.consume_site_ocr_rate_limit(repeat('a', 64), 2); SELECT public.consume_site_ocr_rate_limit(repeat('a', 64), 2); SELECT public.consume_site_ocr_rate_limit(repeat('a', 64), 2);")
+          printf '%s\n' "$RATE_RESULTS"
+          test "$RATE_RESULTS" = "$(printf 't\nt\nf')"
+          PRIVILEGE_RESULTS=$(psql -qAt -F '|' -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT NOT has_table_privilege('anon', 'public.site_ocr_request_limits', 'SELECT'), NOT has_function_privilege('anon', 'public.consume_site_ocr_rate_limit(text,integer)', 'EXECUTE'), (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.site_ocr_request_limits'::regclass), has_table_privilege('service_role', 'public.site_ocr_request_limits', 'INSERT');")
+          printf '%s\n' "$PRIVILEGE_RESULTS"
+          test "$PRIVILEGE_RESULTS" = "t|t|t|t"
+      - name: Apply and verify persistent translated-page cache migration
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE TABLE public.site_chapters (id uuid PRIMARY KEY); INSERT INTO public.site_chapters VALUES ('11111111-1111-4111-8111-111111111111');"
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261129010000_persistent_translated_page_cache.sql
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+          SET ROLE service_role;
+          DO $$
+          DECLARE
+            claim_row record;
+            token uuid;
+          BEGIN
+            SELECT * INTO claim_row FROM public.claim_site_translated_page(
+              '11111111-1111-4111-8111-111111111111', 1, 'pipeline-v1', 180
+            );
+            IF NOT claim_row.claimed OR claim_row.status <> 'processing' OR claim_row.lease_token IS NULL THEN
+              RAISE EXCEPTION 'first request did not acquire the processing lease';
+            END IF;
+            token := claim_row.lease_token;
+
+            SELECT * INTO claim_row FROM public.claim_site_translated_page(
+              '11111111-1111-4111-8111-111111111111', 1, 'pipeline-v1', 180
+            );
+            IF claim_row.claimed OR claim_row.status <> 'processing' THEN
+              RAISE EXCEPTION 'concurrent duplicate request acquired a second lease';
+            END IF;
+
+            IF NOT public.complete_site_translated_page(
+              '11111111-1111-4111-8111-111111111111', 1, token,
+              'translated/v1/chapter-1/page-1/pipeline-v1.webp', 1024,
+              repeat('a', 64)
+            ) THEN
+              RAISE EXCEPTION 'lease owner could not complete the page';
+            END IF;
+
+            SELECT * INTO claim_row FROM public.claim_site_translated_page(
+              '11111111-1111-4111-8111-111111111111', 1, 'pipeline-v1', 180
+            );
+            IF claim_row.claimed OR claim_row.status <> 'ready'
+              OR claim_row.object_key <> 'translated/v1/chapter-1/page-1/pipeline-v1.webp' THEN
+              RAISE EXCEPTION 'ready cache entry was not reused';
+            END IF;
+            IF NOT public.touch_site_translated_page('11111111-1111-4111-8111-111111111111', 1) THEN
+              RAISE EXCEPTION 'cache access timestamp was not updated';
+            END IF;
+
+            SELECT * INTO claim_row FROM public.claim_site_translated_page(
+              '11111111-1111-4111-8111-111111111111', 1, 'pipeline-v2', 180
+            );
+            IF NOT claim_row.claimed OR claim_row.status <> 'processing' THEN
+              RAISE EXCEPTION 'new pipeline version did not invalidate old cache';
+            END IF;
+            IF NOT public.fail_site_translated_page(
+              '11111111-1111-4111-8111-111111111111', 1, claim_row.lease_token
+            ) THEN
+              RAISE EXCEPTION 'failed processing lease could not be released';
+            END IF;
+            SELECT * INTO claim_row FROM public.claim_site_translated_page(
+              '11111111-1111-4111-8111-111111111111', 1, 'pipeline-v2', 180
+            );
+            IF NOT claim_row.claimed THEN
+              RAISE EXCEPTION 'failed page could not be retried';
+            END IF;
+            token := claim_row.lease_token;
+            IF NOT public.complete_site_translated_page(
+              '11111111-1111-4111-8111-111111111111', 1, token,
+              'translated/v1/chapter-1/page-1/pipeline-v2-unique.webp', 1024,
+              repeat('b', 64)
+            ) THEN
+              RAISE EXCEPTION 'second pipeline cache could not be completed';
+            END IF;
+            IF NOT public.invalidate_site_translated_page(
+              '11111111-1111-4111-8111-111111111111', 1, 'pipeline-v2'
+            ) THEN
+              RAISE EXCEPTION 'corrupt ready cache could not be invalidated';
+            END IF;
+            SELECT * INTO claim_row FROM public.claim_site_translated_page(
+              '11111111-1111-4111-8111-111111111111', 1, 'pipeline-v2', 180
+            );
+            IF NOT claim_row.claimed OR claim_row.status <> 'processing' THEN
+              RAISE EXCEPTION 'invalidated cache could not be regenerated';
+            END IF;
+          END $$;
+          RESET ROLE;
+          SQL
+          PRIVILEGE_RESULTS=$(psql -qAt -F '|' -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.site_translated_pages'::regclass), NOT has_table_privilege('anon', 'public.site_translated_pages', 'SELECT'), NOT has_function_privilege('anon', 'public.claim_site_translated_page(uuid,integer,text,integer)', 'EXECUTE'), NOT has_function_privilege('anon', 'public.invalidate_site_translated_page(uuid,integer,text)', 'EXECUTE'), has_table_privilege('service_role', 'public.site_translated_pages', 'INSERT');")
+          printf '%s\\n' "$PRIVILEGE_RESULTS"
+          test "$PRIVILEGE_RESULTS" = "t|t|t|t|t"
+      - name: Apply and verify multi-source work identity migration
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE SCHEMA IF NOT EXISTS auth;
+          CREATE TABLE auth.users (id uuid PRIMARY KEY);
+          CREATE TABLE public.site_works (id uuid PRIMARY KEY);
+          CREATE TABLE public.site_content_sources (
+            id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+            source_key text NOT NULL UNIQUE,
+            display_name text NOT NULL,
+            base_url text,
+            adapter_key text NOT NULL,
+            enabled boolean NOT NULL DEFAULT false,
+            authorization_status text NOT NULL DEFAULT 'pending',
+            created_at timestamptz NOT NULL DEFAULT now(),
+            updated_at timestamptz NOT NULL DEFAULT now()
+          );
+          CREATE OR REPLACE FUNCTION public.is_admin()
+          RETURNS boolean LANGUAGE sql STABLE AS 'SELECT false';
+          CREATE OR REPLACE FUNCTION public.is_owner()
+          RETURNS boolean LANGUAGE sql STABLE AS 'SELECT false';
+          CREATE OR REPLACE FUNCTION auth.uid()
+          RETURNS uuid LANGUAGE sql STABLE AS 'SELECT NULL::uuid';
+          SQL
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261129020000_multi_source_work_identity.sql
+          SOURCE_RESULTS=$(psql -qAt -F '|' -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT adapter_key, enabled, authorization_status, base_url FROM public.site_content_sources WHERE source_key='teamx';")
+          printf '%s\n' "$SOURCE_RESULTS"
+          test "$SOURCE_RESULTS" = "teamx_html|f|pending|https://olympustaff.com"
+          PRIVILEGE_RESULTS=$(psql -qAt -F '|' -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT (SELECT relrowsecurity FROM pg_class WHERE oid='public.site_work_aliases'::regclass), (SELECT relrowsecurity FROM pg_class WHERE oid='public.site_work_source_links'::regclass), (SELECT relrowsecurity FROM pg_class WHERE oid='public.site_chapter_source_links'::regclass), NOT has_table_privilege('anon','public.site_work_aliases','SELECT'), has_table_privilege('authenticated','public.site_work_aliases','SELECT');")
+          printf '%s\n' "$PRIVILEGE_RESULTS"
+          test "$PRIVILEGE_RESULTS" = "t|t|t|t|t"
+      - name: Apply and verify work match review migration
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261129030000_work_match_review_decisions.sql
+          CHECKS=$(psql -qAt -F '|' -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT (SELECT relrowsecurity FROM pg_class WHERE oid='public.site_work_match_reviews'::regclass), NOT has_table_privilege('anon','public.site_work_match_reviews','SELECT'), has_function_privilege('authenticated','public.review_site_work_match(uuid,text)','EXECUTE'), NOT has_function_privilege('anon','public.review_site_work_match(uuid,text)','EXECUTE'), EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='site_work_source_links' AND column_name='proposed_work_id');")
+          printf '%s\\n' "$CHECKS"
+          test "$CHECKS" = "t|t|t|t|t"
+      - name: Register Arabic source adapters
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261129040000_register_arabic_sources.sql
+          SOURCE_RESULTS=$(psql -qAt -F '|' -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT adapter_key, enabled, authorization_status, base_url FROM public.site_content_sources WHERE source_key='azora';")
+          printf '%s\n' "$SOURCE_RESULTS"
+          test "$SOURCE_RESULTS" = "azora|f|pending|https://azorafly.com"
+      - name: Apply source foreign-key index cleanup
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261129050000_site_chapter_pages_unique_chapter_page.sql
+          INDEX_RESULTS=$(psql -qAt -F '|' -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT to_regclass('public.site_work_aliases_source_id_idx') IS NOT NULL, to_regclass('public.site_work_source_links_proposed_work_id_idx') IS NOT NULL, to_regclass('public.site_work_match_reviews_candidate_work_id_idx') IS NOT NULL;")
+          printf '%s\n' "$INDEX_RESULTS"
+          test "$INDEX_RESULTS" = "t|t|t"
+      - name: Check browser JavaScript syntax
+        run: |
+          node --check catalog.js
+          node --check temporary-reader.js
+          node --check app.js
+          node --check sw.js
+      - name: Check Python syntax across worker modules
+        run: python -m compileall -q worker
+      - name: Run worker unit tests
+        run: python -m unittest discover -s worker -p "test_*.py" -v
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Typecheck temporary OCR Supabase gateway
+        run: |
+          deno check --no-lock supabase/functions/translate-chapter-page/index.ts
+          deno check --no-lock supabase/functions/refresh-chapter-images/index.ts
+
+  real-model-smoke:
+    # Run the expensive model download/inference only on the explicitly marked
+    # development-branch commit. It never runs on main or the preview branch.
+    if: github.ref == 'refs/heads/feature/temporary-ocr-reader' && ((github.event_name == 'workflow_dispatch' && inputs.run_real_model_smoke == true) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[run-ocr-model-smoke]')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/temporary-ocr-reader
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install system fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-core fonts-noto-cjk
+      - name: Install CPU inference and translation runtimes
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "paddlepaddle==3.2.0" "paddleocr>=3.3,<4" "Pillow>=10,<13" "numpy>=1.26,<3" "onnxruntime>=1.18,<2" "opencv-python-headless>=4.8,<5" "argostranslate>=1.9,<2"
+      - name: Download and verify LaMa model
+        run: |
+          mkdir -p /tmp/galaxite-models
+          curl --fail --location --retry 3 --retry-delay 2 "https://huggingface.co/sapienkit/LaMa-ONNX/resolve/main/lama_fp32.onnx" --output /tmp/galaxite-models/lama_fp32.onnx
+          echo "1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6  /tmp/galaxite-models/lama_fp32.onnx" | sha256sum --check
+      - name: Download BubblePop model
+        run: |
+          curl --fail --location --retry 3 --retry-delay 2 "https://raw.githubusercontent.com/xulihang/speech-balloon-segmentation/main/models/model_fp16.onnx" --output /tmp/galaxite-models/model_fp16.onnx
+          test "$(stat -c%s /tmp/galaxite-models/model_fp16.onnx)" -gt 1000000
+          test "$(stat -c%s /tmp/galaxite-models/model_fp16.onnx)" -lt 5000000
+      - name: Install offline Argos language pairs
+        run: |
+          argospm update
+          argospm install translate-ko_en
+          argospm install translate-en_ar
+      - name: Run real OCR-to-Arabic page pipeline on a synthetic manga page
+        env:
+          GALAXITE_LAMA_MODEL: /tmp/galaxite-models/lama_fp32.onnx
+          GALAXITE_BUBBLE_MODEL: /tmp/galaxite-models/model_fp16.onnx
+        run: python -m worker.real_model_smoke
+      - name: Remove downloaded model files
+        if: always()
+        run: rm -rf /tmp/galaxite-models

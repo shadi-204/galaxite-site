@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Galaxite ingestion worker for explicitly authorized JSON feeds.
+"""Galaxite ingestion worker for explicitly authorized source adapters.
 
-The worker never scrapes arbitrary comic websites. A source must expose a
-Galaxite JSON manifest and be explicitly marked authorized in Supabase.
-All discovered works/chapters remain unpublished for owner review.
+Supported adapters are Galaxite JSON feeds, Asura, Team-X, and Azora. Source
+requests are HTTPS-only, public-host-only, and redirects are blocked. Public
+chapter pages are never unlocked or fetched through paid access. Discovered
+works and chapters remain unpublished for Owner review.
 """
 from __future__ import annotations
 
@@ -18,10 +19,12 @@ from datetime import datetime, timezone, timedelta
 from urllib.parse import urlencode
 
 from asura_adapter import parse_listing, parse_detail, parse_chapter
+from arabic_source_adapters import SOURCE_CONFIG, parse_arabic_listing, parse_arabic_detail, parse_arabic_chapter
+from work_matching import compare_work, normalize_title
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
-from urllib.request import Request, urlopen
+from urllib.request import Request, HTTPRedirectHandler, build_opener
 
 LOG = logging.getLogger("galaxite.worker")
 API_TIMEOUT = int(os.getenv("HTTP_TIMEOUT_SECONDS", "25"))
@@ -34,10 +37,21 @@ class WorkerError(RuntimeError):
     pass
 
 
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise WorkerError("Source redirects are blocked; configure the canonical HTTPS URL.")
+
+
+_HTTP = build_opener(_NoRedirect())
+
+
 def _https_url(url: str) -> str:
     parsed = urlparse(url)
-    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
-        raise WorkerError("Only public HTTPS URLs are allowed.")
+    if (
+        parsed.scheme != "https" or not parsed.hostname or
+        parsed.username or parsed.password or parsed.port not in (None, 443)
+    ):
+        raise WorkerError("Only public HTTPS URLs on port 443 are allowed.")
     try:
         addresses = socket.getaddrinfo(parsed.hostname, parsed.port or 443, type=socket.SOCK_STREAM)
     except OSError as exc:
@@ -56,7 +70,7 @@ def _request(url: str, headers: dict[str, str] | None = None, max_bytes: int = M
     url = _https_url(url)
     req = Request(url, headers={"User-Agent": "GalaxiteIngestionWorker/1.0", **(headers or {})})
     try:
-        with urlopen(req, timeout=API_TIMEOUT) as response:
+        with _HTTP.open(req, timeout=API_TIMEOUT) as response:
             final_url = response.geturl()
             if urlparse(final_url).hostname != urlparse(url).hostname or urlparse(final_url).scheme != "https":
                 raise WorkerError("Cross-host or insecure redirects are blocked.")
@@ -74,16 +88,18 @@ class Supabase:
         self.key = key
 
     def request(self, method: str, path: str, body: Any = None, prefer: str | None = None,
-                content_type: str = "application/json", raw: bytes | None = None) -> Any:
+                content_type: str = "application/json", raw: bytes | None = None,
+                extra_headers: dict[str, str] | None = None) -> Any:
         headers = {"apikey": self.key, "Authorization": f"Bearer {self.key}"}
         if content_type:
             headers["Content-Type"] = content_type
         if prefer:
             headers["Prefer"] = prefer
+        headers.update(extra_headers or {})
         data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
         req = Request(f"{self.url}{path}", data=data, headers=headers, method=method)
         try:
-            with urlopen(req, timeout=API_TIMEOUT) as response:
+            with _HTTP.open(req, timeout=API_TIMEOUT) as response:
                 payload = response.read()
                 return json.loads(payload) if payload else None
         except HTTPError as exc:
@@ -105,10 +121,20 @@ class Supabase:
     def update(self, table: str, query: str, row: dict[str, Any]) -> None:
         self.request("PATCH", f"/rest/v1/{table}?{query}", row, "return=minimal")
 
-    def upload(self, bucket: str, path: str, content: bytes, mime: str) -> None:
+    def upload(self, bucket: str, path: str, content: bytes, mime: str, *, upsert: bool = True) -> None:
         safe_path = "/".join(__import__("urllib.parse", fromlist=["quote"]).quote(p, safe="") for p in path.split("/"))
-        self.request("POST", f"/storage/v1/object/{bucket}/{safe_path}",
-                     prefer="return=minimal", content_type=mime, raw=content)
+        self.request(
+            "POST", f"/storage/v1/object/{bucket}/{safe_path}",
+            prefer="return=minimal", content_type=mime, raw=content,
+            extra_headers={"x-upsert": "true"} if upsert else None,
+        )
+
+    def upsert(self, table: str, conflict: str, row: dict[str, Any]) -> dict[str, Any]:
+        result = self.request(
+            "POST", f"/rest/v1/{table}?on_conflict={conflict}", row,
+            prefer="resolution=merge-duplicates,return=representation",
+        )
+        return (result or [{}])[0]
 
 
 def _validate_manifest(data: Any) -> dict[str, Any]:
@@ -159,8 +185,8 @@ def _discover_asura(supabase: Supabase, source: dict[str, Any], job: dict[str, A
     browse_url = f"https://asurascans.com/browse/comics?page={page}"
     raw, _ = _request(browse_url, {"Accept": "text/html"}, max_bytes=4 * 1024 * 1024)
     listings = parse_listing(raw.decode("utf-8", "replace"), browse_url)
-    initial_chapters = max(0, min(10, int(os.getenv("ASURA_INITIAL_CHAPTERS", "1"))))
-    link_works = max(0, min(20, int(os.getenv("ASURA_INITIAL_WORKS_WITH_CHAPTERS", "20"))))
+    initial_chapters = max(0, min(10, int(os.getenv("ASURA_INITIAL_CHAPTERS", "0"))))
+    link_works = max(0, min(20, int(os.getenv("ASURA_INITIAL_WORKS_WITH_CHAPTERS", "0"))))
     LOG.info("Asura page %s: found %s works; importing complete chapter metadata.", page, len(listings))
 
     imported = 0
@@ -191,7 +217,6 @@ def _discover_asura(supabase: Supabase, source: dict[str, Any], job: dict[str, A
             "rating": 0,
             "status": detail.get("status") or "مستمر",
             "sort_order": 0,
-            "is_published": True,
         }
         source_dates = [
             chapter.get("source_published_at")
@@ -204,7 +229,35 @@ def _discover_asura(supabase: Supabase, source: dict[str, Any], job: dict[str, A
             work_id = existing[0]["id"]
             supabase.update("site_works", "id=eq." + work_id, fields)
         else:
+            fields["is_published"] = False
             work_id = supabase.insert("site_works", fields)["id"]
+
+        # Track Asura as one source for this Galaxite work; do not merge works
+        # based on cover art or translated titles.
+        supabase.upsert("site_work_source_links", "source_id,external_work_id", {
+            "source_id": source["id"],
+            "external_work_id": entry["slug"],
+            "work_id": work_id,
+            "source_url": entry["url"],
+            "source_title": title[:300],
+            "source_metadata": {
+                "adapter": "asura_scans",
+                "cover_url": detail.get("cover_url"),
+                "genres": detail.get("genres", []),
+            },
+            "link_status": "confirmed",
+            "match_confidence": 1,
+            "match_evidence": {"source_identity": "asura_external_id"},
+        })
+        normalized_alias = normalize_title(title)
+        if normalized_alias:
+            supabase.upsert("site_work_aliases", "work_id,source_id,normalized_alias", {
+                "work_id": work_id,
+                "source_id": source["id"],
+                "alias": title[:300],
+                "normalized_alias": normalized_alias,
+                "alias_kind": "english",
+            })
 
         # Upsert every chapter's public metadata in small batches. This keeps
         # the work page complete without fetching or storing chapter images.
@@ -215,7 +268,6 @@ def _discover_asura(supabase: Supabase, source: dict[str, Any], job: dict[str, A
                 "chapter_number": chapter["number"],
                 "title": (chapter.get("title") or "")[:300] or None,
                 "source_url": chapter.get("url"),
-                "is_published": True,
             }
             # Keep the raw source title for compatibility, while storing a clean
             # display label and Asura's own release date in separate columns.
@@ -239,9 +291,7 @@ def _discover_asura(supabase: Supabase, source: dict[str, Any], job: dict[str, A
             {item["number"] for item in latest_chapters}
             if initial_chapters and work_index < link_works else set()
         )
-        for chapter in latest_chapters:
-            if chapter["number"] not in selected_for_links:
-                continue
+        for chapter in chapters:
             chapter_query = (
                 f"select=id&work_id=eq.{work_id}"
                 f"&chapter_number=eq.{chapter['number']}&limit=1"
@@ -250,6 +300,18 @@ def _discover_asura(supabase: Supabase, source: dict[str, Any], job: dict[str, A
             if not found:
                 continue
             chapter_id = found[0]["id"]
+            supabase.upsert("site_chapter_source_links", "chapter_id,source_id", {
+                "chapter_id": chapter_id,
+                "source_id": source["id"],
+                "external_chapter_id": f"{entry['slug']}:{chapter['number']}",
+                "source_url": chapter["url"],
+                "content_language": "en",
+                "access_status": "unknown",
+                "source_chapter_number": chapter["number"],
+                "source_metadata": {"adapter": "asura_scans"},
+            })
+            if chapter["number"] not in selected_for_links:
+                continue
             prior = supabase.rows(
                 "site_ingestion_jobs",
                 f"select=id&external_chapter_id=eq.{chapter_id}"
@@ -267,6 +329,8 @@ def _discover_asura(supabase: Supabase, source: dict[str, Any], job: dict[str, A
                         "allowed_image_hosts": ["cdn.asurascans.com"],
                     },
                 })
+        if chapters:
+            _refresh_work_chapter_count(supabase, str(work_id))
         imported += 1
 
     LOG.info("Asura page %s: imported %s/%s works with full chapter metadata.", page, imported, len(listings))
@@ -304,27 +368,401 @@ def _fetch_asura_chapter(supabase: Supabase, source: dict[str, Any], job: dict[s
         raise WorkerError("Chapter page must be on the configured Asura host.")
     raw, _ = _request(chapter_url, {"Accept": "text/html"}, max_bytes=8 * 1024 * 1024)
     page_urls = parse_chapter(raw.decode("utf-8", "replace"), chapter_url)
-    if not page_urls:
-        raise WorkerError("No public chapter image links were found; chapter may require access or page markup may have changed.")
     chapter_id = job.get("external_chapter_id")
     if not chapter_id:
         raise WorkerError("Chapter job is missing its chapter ID.")
+    source_link = supabase.rows(
+        "site_chapter_source_links",
+        "select=id&chapter_id=eq." + str(chapter_id)
+        + "&source_id=eq." + str(source["id"]) + "&limit=1",
+    )
+    if not page_urls:
+        if source_link:
+            supabase.update(
+                "site_chapter_source_links", "id=eq." + str(source_link[0]["id"]),
+                {"access_status": "unavailable", "last_verified_at": datetime.now(timezone.utc).isoformat()},
+            )
+        _mark_job_completed(supabase, job["id"])
+        LOG.info("Asura chapter %s has no publicly visible page images; skipped.", chapter_id)
+        return
+    if source_link:
+        supabase.update(
+            "site_chapter_source_links", "id=eq." + str(source_link[0]["id"]),
+            {
+                "access_status": "public",
+                "content_language": "en",
+                "source_metadata": {"adapter": "asura_scans", "page_count": len(page_urls)},
+                "last_verified_at": datetime.now(timezone.utc).isoformat(),
+            },
+        )
     # Replace only URL metadata. No image bytes are requested.
     supabase.request("DELETE", f"/rest/v1/site_chapter_pages?chapter_id=eq.{chapter_id}")
     for index, image_url in enumerate(page_urls, 1):
         supabase.insert("site_chapter_pages", {
             "chapter_id": chapter_id, "page_number": index, "image_url": image_url
         })
-    supabase.update("site_chapters", "id=eq." + chapter_id, {"is_published": True})
+    # Page availability does not itself approve publication. The Owner must
+    # review the source mapping and publish the chapter from the dashboard.
     supabase.update("site_ingestion_jobs", "id=eq." + job["id"], {
         "status": "completed", "completed_at": datetime.now(timezone.utc).isoformat(),
         "last_error": None, "locked_at": None, "locked_by": None,
     })
 
 
+
+def _source_page_url(source: dict[str, Any], page: int) -> str:
+    adapter = source.get("adapter_key")
+    config = SOURCE_CONFIG.get(adapter)
+    if not config:
+        raise WorkerError("Unsupported Arabic source adapter.")
+    base = str(source.get("base_url") or "").rstrip("/")
+    parsed = urlparse(_https_url(base))
+    if parsed.hostname not in {config["host"], "www." + config["host"]}:
+        raise WorkerError("Source base URL does not match its adapter host.")
+    path = config["listing_path"]
+    if config.get("pagination") == "sitemap_chunks":
+        return f"{base}{path}"
+    return f"{base}{path}?page={max(1, page)}"
+
+
+def _refresh_work_chapter_count(supabase: Supabase, work_id: str) -> None:
+    rows = supabase.rows(
+        "site_chapters",
+        f"select=id&work_id=eq.{work_id}&limit=1000",
+    )
+    supabase.update(
+        "site_works",
+        "id=eq." + str(work_id),
+        {"chapter_count": len(rows)},
+    )
+
+
+def _mark_job_completed(supabase: Supabase, job_id: str) -> None:
+    supabase.update("site_ingestion_jobs", "id=eq." + job_id, {
+        "status": "completed",
+        "completed_at": datetime.now(timezone.utc).isoformat(),
+        "last_error": None,
+        "locked_at": None,
+        "locked_by": None,
+    })
+
+
+def _discover_arabic_source(
+    supabase: Supabase, source: dict[str, Any], job: dict[str, Any]
+) -> None:
+    """Discover Team-X/Azora works and Arabic chapter metadata, never publish."""
+    if source.get("authorization_status") != "authorized" or not source.get("enabled"):
+        raise WorkerError("Arabic source is not enabled and authorized.")
+    adapter = str(source.get("adapter_key") or "")
+    config = SOURCE_CONFIG.get(adapter)
+    if not config:
+        raise WorkerError("Unsupported Arabic source adapter.")
+
+    page = max(1, min(500, int((job.get("payload") or {}).get("page") or 1)))
+    refresh_existing = os.getenv("ARABIC_REFRESH_EXISTING", "0") == "1"
+    listing_url = _source_page_url(source, page)
+    raw, _ = _request(
+        listing_url,
+        {"Accept": "text/html,application/xml,text/xml"},
+        max_bytes=8 * 1024 * 1024,
+    )
+    all_listings = parse_arabic_listing(raw.decode("utf-8", "replace"), listing_url, adapter)
+    sitemap_total_pages = None
+    if config.get("pagination") == "sitemap_chunks":
+        batch_size = max(1, min(100, int(config.get("batch_size", 20))))
+        sitemap_total_pages = max(1, (len(all_listings) + batch_size - 1) // batch_size)
+        start_index = (page - 1) * batch_size
+        listings = all_listings[start_index:start_index + batch_size]
+    else:
+        listings = all_listings
+    LOG.info(
+        "%s page %s: processing %s of %s series.",
+        config["key"], page, len(listings), len(all_listings),
+    )
+
+    works = supabase.rows("site_works", "select=id,title,genres,description&limit=1000")
+    imported = 0
+    initial_chapters = max(0, min(5, int(os.getenv("ARABIC_INITIAL_CHAPTERS", "0"))))
+
+    for entry in listings:
+        external_work_id = str(entry["external_id"])
+        prior_link = supabase.rows(
+            "site_work_source_links",
+            "select=id,work_id,proposed_work_id,link_status&source_id=eq."
+            + str(source["id"]) + "&external_work_id=eq."
+            + __import__("urllib.parse", fromlist=["quote"]).quote(external_work_id, safe="")
+            + "&limit=1",
+        )
+        if prior_link and prior_link[0].get("link_status") == "pending_review":
+            # Never import chapters before the Owner resolves an ambiguous
+            # cross-source work identity.
+            continue
+        if (
+            prior_link and prior_link[0].get("link_status") == "confirmed"
+            and page > 1 and not refresh_existing
+        ):
+            supabase.update(
+                "site_work_source_links",
+                "id=eq." + str(prior_link[0]["id"]),
+                {"last_seen_at": datetime.now(timezone.utc).isoformat()},
+            )
+            continue
+        force_new_work = bool(prior_link and prior_link[0].get("link_status") == "rejected")
+
+        try:
+            detail_raw, _ = _request(
+                entry["url"], {"Accept": "text/html"}, max_bytes=6 * 1024 * 1024
+            )
+            detail = parse_arabic_detail(
+                detail_raw.decode("utf-8", "replace"), entry["url"], adapter
+            )
+        except WorkerError as exc:
+            message = str(exc)
+            if any(code in message for code in ("403", "404", "410")):
+                LOG.warning("Skipping unavailable %s work %s: %s", adapter, external_work_id, message)
+                continue
+            raise
+        except (ValueError, UnicodeError) as exc:
+            LOG.warning("Skipping malformed %s work %s: %s", adapter, external_work_id, exc)
+            continue
+        title = str(detail.get("title") or entry["title"]).strip()[:300]
+        if not title:
+            continue
+
+        work_id = None
+        proposed_work_id = None
+        match_result = None
+        if prior_link and prior_link[0].get("link_status") == "confirmed":
+            work_id = prior_link[0].get("work_id")
+        elif not force_new_work:
+            candidates = []
+            for candidate in works:
+                result = compare_work(
+                    {
+                        "title": title,
+                        "genres": detail.get("genres") or [],
+                        "description": detail.get("description") or "",
+                    },
+                    {
+                        "title": candidate.get("title") or "",
+                        "genres": candidate.get("genres") or [],
+                        "description": candidate.get("description") or "",
+                    },
+                )
+                if result["decision"] == "auto_link":
+                    work_id = candidate["id"]
+                    match_result = result
+                    break
+                if result["decision"] == "review":
+                    candidates.append((result["score"], candidate["id"], result))
+            if not work_id and candidates:
+                candidates.sort(key=lambda item: item[0], reverse=True)
+                proposed_work_id = candidates[0][1]
+                match_result = candidates[0][2]
+
+        if proposed_work_id:
+            link = {
+                "source_id": source["id"],
+                "external_work_id": external_work_id,
+                "work_id": None,
+                "proposed_work_id": proposed_work_id,
+                "source_url": entry["url"],
+                "source_title": title,
+                "source_metadata": {
+                    "description": detail.get("description", ""),
+                    "cover_url": detail.get("cover_url"),
+                    "genres": detail.get("genres", []),
+                    "status": detail.get("status"),
+                    "adapter": adapter,
+                },
+                "link_status": "pending_review",
+                "match_confidence": (match_result or {}).get("score"),
+                "match_evidence": (match_result or {}).get("signals", {}),
+            }
+            supabase.upsert("site_work_source_links", "source_id,external_work_id", link)
+            continue
+
+        if not work_id:
+            created = supabase.insert("site_works", {
+                "title": title,
+                "type": detail.get("type") or "مانهوا",
+                "genres": detail.get("genres") or [],
+                "description": detail.get("description") or "",
+                "cover_url": detail.get("cover_url"),
+                "chapter_count": len(detail.get("chapters") or []),
+                "rating": 0,
+                "status": detail.get("status") or "مستمر",
+                "sort_order": 0,
+                "is_published": False,
+            })
+            work_id = created["id"]
+            works.append({"id": work_id, "title": title})
+
+        link = {
+            "source_id": source["id"],
+            "external_work_id": external_work_id,
+            "work_id": work_id,
+            "proposed_work_id": None,
+            "source_url": entry["url"],
+            "source_title": title,
+            "source_metadata": {
+                "description": detail.get("description", ""),
+                "cover_url": detail.get("cover_url"),
+                "genres": detail.get("genres", []),
+                "status": detail.get("status"),
+                "adapter": adapter,
+            },
+            "link_status": "confirmed",
+            "match_confidence": 1,
+            "match_evidence": (
+                {"owner_decision": "different_works"}
+                if force_new_work
+                else {"source_identity": "new_source_work" if not match_result else "exact_title"}
+            ),
+        }
+        supabase.upsert("site_work_source_links", "source_id,external_work_id", link)
+
+        normalized = normalize_title(title)
+        if normalized:
+            supabase.upsert("site_work_aliases", "work_id,source_id,normalized_alias", {
+                "work_id": work_id,
+                "source_id": source["id"],
+                "alias": title,
+                "normalized_alias": normalized,
+                "alias_kind": "arabic",
+            })
+
+        chapter_items = detail.get("chapters") or []
+        for chapter in chapter_items:
+            number = chapter["number"]
+            chapter_query = (
+                f"select=id,is_published&work_id=eq.{work_id}"
+                f"&chapter_number=eq.{number}&limit=1"
+            )
+            found = supabase.rows("site_chapters", chapter_query)
+            if found:
+                chapter_id = found[0]["id"]
+                if found[0].get("is_published") is True:
+                    # Existing published metadata is retained; this source is
+                    # added as another language/source option only.
+                    pass
+            else:
+                created_chapter = supabase.insert("site_chapters", {
+                    "work_id": work_id,
+                    "chapter_number": number,
+                    "title": chapter.get("title") or f"الفصل {number:g}",
+                    "display_title": chapter.get("title") or f"الفصل {number:g}",
+                    "source_url": chapter["url"],
+                    "is_published": False,
+                })
+                chapter_id = created_chapter["id"]
+
+            external_chapter_id = f"{external_work_id}:{chapter['external_id']}"
+            existing_chapter_link = supabase.rows(
+                "site_chapter_source_links",
+                "select=id,access_status,source_metadata&chapter_id=eq." + str(chapter_id)
+                + "&source_id=eq." + str(source["id"]) + "&limit=1",
+            )
+            source_link_fields = {
+                "chapter_id": chapter_id,
+                "source_id": source["id"],
+                "external_chapter_id": external_chapter_id,
+                "source_url": chapter["url"],
+                "content_language": "ar",
+                "source_chapter_number": number,
+                "source_metadata": {
+                    "adapter": adapter,
+                    "source_title": chapter.get("title", ""),
+                    "access_hint": chapter.get("access_hint"),
+                },
+            }
+            if not existing_chapter_link:
+                source_link_fields["access_status"] = (
+                    "locked" if chapter.get("access_hint") == "locked" else "unknown"
+                )
+                supabase.upsert(
+                    "site_chapter_source_links", "chapter_id,source_id", source_link_fields
+                )
+            else:
+                supabase.update(
+                    "site_chapter_source_links",
+                    "id=eq." + str(existing_chapter_link[0]["id"]),
+                    {
+                        "source_url": chapter["url"],
+                        "source_metadata": source_link_fields["source_metadata"],
+                        **(
+                            {"access_status": "locked"}
+                            if chapter.get("access_hint") == "locked"
+                            else (
+                                {"access_status": "unknown"}
+                                if (existing_chapter_link[0].get("source_metadata") or {}).get("access_hint") == "locked"
+                                else {}
+                            )
+                        ),
+                        "last_verified_at": datetime.now(timezone.utc).isoformat(),
+                    },
+                )
+
+        if chapter_items:
+            _refresh_work_chapter_count(supabase, str(work_id))
+        if initial_chapters and chapter_items:
+            for chapter in chapter_items[-initial_chapters:]:
+                if chapter.get("access_hint") == "locked":
+                    continue
+                chapter_id_rows = supabase.rows(
+                    "site_chapters",
+                    f"select=id&work_id=eq.{work_id}&chapter_number=eq.{chapter['number']}&limit=1",
+                )
+                if not chapter_id_rows:
+                    continue
+                chapter_id = chapter_id_rows[0]["id"]
+                prior_job = supabase.rows(
+                    "site_ingestion_jobs",
+                    "select=id&external_chapter_id=eq." + str(chapter_id)
+                    + "&job_type=eq.fetch_chapter&status=in.(queued,running,completed)&limit=1",
+                )
+                if not prior_job:
+                    supabase.insert("site_ingestion_jobs", {
+                        "source_id": source["id"],
+                        "job_type": "fetch_chapter",
+                        "external_work_id": str(work_id),
+                        "external_chapter_id": str(chapter_id),
+                        "payload": {
+                            "chapter_url": chapter["url"],
+                            "adapter_key": adapter,
+                            "external_chapter_id": f"{external_work_id}:{chapter['external_id']}",
+                        },
+                    })
+        imported += 1
+
+    LOG.info("%s page %s: processed %s/%s works.", config["key"], page, imported, len(listings))
+    max_pages = max(
+        1,
+        min(
+            int(config.get("max_pages", 150)),
+            int(os.getenv("ARABIC_CATALOG_MAX_PAGES", "150")),
+            sitemap_total_pages if sitemap_total_pages is not None else int(config.get("max_pages", 150)),
+        ),
+    )
+    if listings and page < max_pages:
+        pending = supabase.rows(
+            "site_ingestion_jobs",
+            "select=id&source_id=eq." + str(source["id"])
+            + "&job_type=eq.discover_works&status=in.(queued,running)&limit=2",
+        )
+        if len(pending) <= 1:
+            supabase.insert("site_ingestion_jobs", {
+                "source_id": source["id"],
+                "job_type": "discover_works",
+                "payload": {"page": page + 1, "trigger": "catalog_pagination"},
+            })
+    _mark_job_completed(supabase, job["id"])
+
 def _discover(supabase: Supabase, source: dict[str, Any], job: dict[str, Any]) -> None:
     if source.get("adapter_key") == "asura_scans":
         return _discover_asura(supabase, source, job)
+    if source.get("adapter_key") in SOURCE_CONFIG:
+        return _discover_arabic_source(supabase, source, job)
     manifest, _ = _source_manifest(source)
     for item in manifest["works"]:
         title = str(item["title"]).strip()[:300]
@@ -335,12 +773,12 @@ def _discover(supabase: Supabase, source: dict[str, Any], job: dict[str, Any]) -
             "genres": item.get("genres", []) if isinstance(item.get("genres", []), list) else [],
             "description": str(item.get("description", ""))[:5000],
             "cover_url": item.get("cover_url"),
-            "is_published": False,
         }
         if existing:
             work_id = existing[0]["id"]
             supabase.update("site_works", "id=eq." + work_id, fields)
         else:
+            fields["is_published"] = False
             work_id = supabase.insert("site_works", fields)["id"]
         for chapter in item.get("chapters", []):
             number = chapter["number"]
@@ -363,6 +801,8 @@ def _discover(supabase: Supabase, source: dict[str, Any], job: dict[str, Any]) -
                         "external_work_id": str(work_id), "external_chapter_id": str(chapter_id),
                         "payload": payload,
                     })
+        if item.get("chapters"):
+            _refresh_work_chapter_count(supabase, str(work_id))
     supabase.update("site_ingestion_jobs", "id=eq." + job["id"], {"status": "completed", "completed_at": datetime.now(timezone.utc).isoformat(), "last_error": None, "locked_at": None, "locked_by": None})
 
 
@@ -371,12 +811,51 @@ def _fetch_chapter(supabase: Supabase, source: dict[str, Any], job: dict[str, An
         raise WorkerError("Source is no longer enabled and authorized.")
     payload = job.get("payload") or {}
     urls = payload.get("page_urls")
-    host = urlparse(str(source.get("base_url") or "")).hostname
+    adapter = payload.get("adapter_key")
+    if adapter in SOURCE_CONFIG:
+        config = SOURCE_CONFIG[adapter]
+        chapter_url = str(payload.get("chapter_url") or "")
+        if urlparse(_https_url(chapter_url)).hostname not in {config["host"], "www." + config["host"]}:
+            raise WorkerError("Arabic chapter URL is outside the configured source host.")
+        raw, _ = _request(chapter_url, {"Accept": "text/html"}, max_bytes=8 * 1024 * 1024)
+        chapter_result = parse_arabic_chapter(raw.decode("utf-8", "replace"), chapter_url, adapter)
+        external_chapter_id = str(payload.get("external_chapter_id") or "")
+        source_link = supabase.rows(
+            "site_chapter_source_links",
+            "select=id&chapter_id=eq." + str(job.get("external_chapter_id"))
+            + "&source_id=eq." + str(source["id"]) + "&limit=1",
+        )
+        if source_link:
+            supabase.update(
+                "site_chapter_source_links",
+                "id=eq." + str(source_link[0]["id"]),
+                {
+                    "access_status": chapter_result["access_status"],
+                    "content_language": "ar",
+                    "source_metadata": {
+                        "adapter": adapter,
+                        "page_count": chapter_result["page_count"],
+                        "verified_at": datetime.now(timezone.utc).isoformat(),
+                    },
+                    "last_verified_at": datetime.now(timezone.utc).isoformat(),
+                },
+            )
+        if chapter_result["access_status"] != "public" or not chapter_result["page_urls"]:
+            _mark_job_completed(supabase, job["id"])
+            LOG.info("Skipped %s chapter %s: access=%s", adapter, external_chapter_id, chapter_result["access_status"])
+            return
+        urls = chapter_result["page_urls"]
+        host = config["host"]
+        allowed_hosts = set(config["image_hosts"])
+        payload["source_host"] = host
+        payload["allowed_image_hosts"] = sorted(allowed_hosts)
+    else:
+        host = urlparse(str(source.get("base_url") or "")).hostname
+        allowed_hosts = set(payload.get("allowed_image_hosts") or [host])
+        if payload.get("source_host") != host:
+            raise WorkerError("Chapter URLs do not match the configured source host.")
     if not isinstance(urls, list) or not urls or len(urls) > 200:
         raise WorkerError("Chapter job has no valid page_urls list.")
-    allowed_hosts = set(payload.get("allowed_image_hosts") or [host])
-    if payload.get("source_host") != host:
-        raise WorkerError("Chapter URLs do not match the configured source host.")
     chapter_id = job.get("external_chapter_id")
     if not chapter_id:
         raise WorkerError("Chapter job is missing its chapter ID.")
@@ -390,12 +869,15 @@ def _fetch_chapter(supabase: Supabase, source: dict[str, Any], job: dict[str, An
             raise WorkerError(f"Page {index} is not a supported image.")
         suffix = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/avif": "avif"}[mime]
         path = f"{chapter_id}/{index:03d}.{suffix}"
-        supabase.upload(bucket, path, content, mime)
-        page_rows.append({"chapter_id": chapter_id, "page_number": index, "storage_path": path})
+        supabase.upload(bucket, path, content, mime, upsert=True)
+        page_rows.append({
+            "chapter_id": chapter_id,
+            "page_number": index,
+            "storage_path": path,
+            "image_url": None,
+        })
     for row in page_rows:
-        exists = supabase.rows("site_chapter_pages", f"select=id&storage_path=eq.{row['storage_path']}&limit=1")
-        if not exists:
-            supabase.insert("site_chapter_pages", row)
+        supabase.upsert("site_chapter_pages", "chapter_id,page_number", row)
     processing = supabase.rows("site_chapter_processing_jobs", f"select=id&chapter_id=eq.{chapter_id}&limit=1")
     fields = {"source_id": source["id"], "status": "ready", "total_pages": len(page_rows),
               "completed_pages": len(page_rows), "settings": {"human_review_required": True, "auto_publish": False}}
@@ -407,17 +889,38 @@ def _fetch_chapter(supabase: Supabase, source: dict[str, Any], job: dict[str, An
 
 
 def schedule_discovery(supabase: Supabase) -> None:
-    """Queue periodic discovery for each enabled, authorized JSON feed."""
+    """Queue periodic discovery once per enabled, authorized source."""
     sources = supabase.rows(
         "site_content_sources",
-        "select=id,adapter_key,enabled,authorization_status,poll_interval_minutes&enabled=eq.true&authorization_status=eq.authorized&adapter_key=in.(galaxite_json_feed,asura_scans)",
+        "select=id,source_key,adapter_key,enabled,authorization_status,poll_interval_minutes&enabled=eq.true&authorization_status=eq.authorized&adapter_key=in.(galaxite_json_feed,asura_scans,teamx_html,azora)",
     )
+    # Legacy databases can contain multiple source rows for the same adapter.
+    # Keep all distinct JSON feeds, but schedule only one canonical row for
+    # each built-in catalogue adapter to prevent duplicate imports.
+    canonical_keys = {
+        "asura_scans": "asura_scans",
+        "teamx_html": "teamx",
+        "azora": "azora",
+    }
+    selected = []
+    builtins = {}
+    for source in sources:
+        adapter = source.get("adapter_key")
+        if adapter == "galaxite_json_feed":
+            selected.append(source)
+            continue
+        if adapter not in canonical_keys:
+            continue
+        current = builtins.get(adapter)
+        if current is None or source.get("source_key") == canonical_keys[adapter]:
+            builtins[adapter] = source
+    selected.extend(builtins.values())
     now = datetime.now(timezone.utc)
     LOG.info("Enabled authorized ingestion sources: %s", [
-        {"key": source.get("adapter_key"), "id": source.get("id")}
-        for source in sources
+        {"key": source.get("adapter_key"), "source_key": source.get("source_key"), "id": source.get("id")}
+        for source in selected
     ])
-    for source in sources:
+    for source in selected:
         interval = max(5, min(1440, int(source.get("poll_interval_minutes") or 60)))
         cutoff = (now - timedelta(minutes=interval)).isoformat()
         query = urlencode({
