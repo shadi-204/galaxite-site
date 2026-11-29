@@ -199,7 +199,7 @@ function home() {
   h += rowOf("الأعلى تقييمًا من القراء", [...list].sort((a, b) => b.rating - a.rating || b.ratingCount - a.ratingCount));
   if (!q) h += rowOf("اختيارات المحرر", [...list].filter((w) => w.ratingCount > 0 && w.rating >= 8.5).sort((a, b) => b.rating - a.rating));
   if (!q) h += `<h3 class="h">أفضل 10</h3><ol class="top10">${[...WORKS].filter((w) => w.ratingCount > 0).sort((a, b) => b.rating - a.rating || b.ratingCount - a.ratingCount).slice(0, 10).map((w, i) => `<li><a href="#/s/${slug(w)}"><b class="num">${i + 1}</b>${cover(w, "sm")}<span><i dir="auto">${esc(w.title)}</i><small>${kind(w)} · ⭐ ${Number(w.rating).toFixed(1)} (${w.ratingCount})</small></span></a></li>`).join("") || `<li class="empty">لسه مفيش تقييمات من القراء.</li>`}</ol>`;
-  h += `<h3 class="h">آخر التحديثات</h3><div class="latest">${list.map((w, i) => { const chapters = chaptersFor(w).slice(0, 3); return `<div class="item"><a href="#/s/${slug(w)}">${cover(w, "sm")}</a><div><a class="t" dir="auto" href="#/s/${slug(w)}">${esc(w.title)}</a>${chapters.map((chapter) => `<a class="ch" href="#/r/${slug(w)}/${chapter.number}"><span>${esc(chapterDisplayTitle(chapter, chapter.number))}</span><small>${chapter.source_published_at ? new Intl.DateTimeFormat("ar-EG", { day: "numeric", month: "long", year: "numeric", timeZone: "Africa/Cairo" }).format(new Date(chapter.source_published_at)) : "تاريخ Asura غير متاح"}</small></a>`).join("")}</div></div>`; }).join("")}</div>`;
+  h += `<h3 class="h">آخر التحديثات</h3><div class="latest">${list.map((w, i) => { const chapters = chaptersFor(w).slice(0, 3); return `<div class="item"><a href="#/s/${slug(w)}">${cover(w, "sm")}</a><div><a class="t" dir="auto" href="#/s/${slug(w)}">${esc(w.title)}</a>${chapters.map((chapter) => { const variants = orderedChapterVariants(chapter); const preferred = variants.find((variant) => variant.language === "ar") || variants[0] || null; return `<a class="ch" href="${chapterVariantHref(w, chapter, preferred)}"><span>${esc(chapterDisplayTitle(chapter, chapter.number))}</span><small>${preferred?.language === "en" ? "English" : "العربية"} · ${chapter.source_published_at ? new Intl.DateTimeFormat("ar-EG", { day: "numeric", month: "long", year: "numeric", timeZone: "Africa/Cairo" }).format(new Date(chapter.source_published_at)) : "تاريخ النشر غير متاح"}</small></a>`; }).join("")}</div></div>`; }).join("")}</div>`;
   if (!list.length) h += "<p>مفيش نتائج</p>";
   $("#app").innerHTML = h;
   initGenreTicker($("#app"));
@@ -408,7 +408,7 @@ function readerInit(w, ch, sourceLinkId = "", language = "ar") {
         if (typeof cleanupTranslatedReader === "function") cleanupTranslatedReader();
       };
     } else {
-      pageBox.textContent = "مشغل الترجمة العربية غير جاهز حاليًا.";
+      pageBox.textContent = "قارئ الصفحات الأصلية غير جاهز حاليًا.";
       window.GALAXITE_READER_CLEANUP = removeReaderTopbarScroll;
     }
   }
