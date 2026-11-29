@@ -229,7 +229,10 @@ def parse_arabic_detail(html: str, page_url: str, adapter_key: str) -> dict:
             "external_id": external_chapter_id,
             "title": (label or f"الفصل {match.group(2)}")[:300],
             "url": absolute,
-            "access_hint": "locked" if re.search(r"(?:مدفوع|مقفل|paid|locked)", label, re.I) else None,
+            "access_hint": "locked" if (
+                re.search(r"(?:مدفوع|مقفل|paid|locked)", label, re.I)
+                and not re.search(r"(?:غير\\s+مدفوع|مجاني|\\bfree\\b)", label, re.I)
+            ) else None,
         }
 
     return {
@@ -277,10 +280,14 @@ def parse_arabic_chapter(html: str, page_url: str, adapter_key: str) -> dict:
     )
     # Team-X may include a generic hidden purchase dialog on free chapters.
     # Azora paid markers are stricter: preview images do not make a paid chapter public.
-    azora_paid_marker = adapter_key == "azora" and re.search(
-        r"(?:فصل\s+مدفوع|مدفوع\s+بالكامل|\bمدفوع\b|فصل\s+مقفل|\bpaid\s+chapter\b)",
-        body_text,
-        re.I,
+    azora_paid_marker = (
+        adapter_key == "azora"
+        and re.search(
+            r"(?:فصل\s+مدفوع|مدفوع\s+بالكامل|\bمدفوع\b|فصل\s+مقفل|\bpaid\s+chapter\b)",
+            body_text,
+            re.I,
+        )
+        and not re.search(r"(?:غير\s+مدفوع|مجاني|\bfree\b)", body_text, re.I)
     )
     if azora_paid_marker:
         access = "locked"
