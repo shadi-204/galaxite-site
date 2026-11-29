@@ -134,16 +134,29 @@ Deno.serve(async (req: Request) => {
     });
 
     let cachedMatchesArabic = false;
-    if (existing?.length && activeArabicLinks.length) {
+    let cachedSourceAllowed = false;
+    if (existing?.length) {
       const firstPage = existing[0];
       if (firstPage.image_url) {
         let cachedHost = "";
         try { cachedHost = new URL(firstPage.image_url).hostname; } catch { /* Treat malformed cache as stale. */ }
-        cachedMatchesArabic = activeArabicLinks.some((link: any) => {
-          const adapter = sourceById.get(String(link.source_id))?.adapter_key;
-          return (adapter === "teamx_html" && cachedHost === "cdn.olympustaff.com") ||
-            (adapter === "azora" && cachedHost === "storage.azorafly.com");
-        });
+        if (cachedHost === "cdn.asurascans.com") {
+          const { data: asuraSource, error: asuraError } = await db
+            .from("site_content_sources")
+            .select("enabled,authorization_status")
+            .eq("source_key", "asura_scans")
+            .maybeSingle();
+          if (asuraError) throw asuraError;
+          cachedSourceAllowed = asuraSource?.enabled === true &&
+            asuraSource?.authorization_status === "authorized";
+        } else if (cachedHost === "cdn.olympustaff.com" || cachedHost === "storage.azorafly.com") {
+          cachedMatchesArabic = activeArabicLinks.some((link: any) => {
+            const adapter = sourceById.get(String(link.source_id))?.adapter_key;
+            return (adapter === "teamx_html" && cachedHost === "cdn.olympustaff.com") ||
+              (adapter === "azora" && cachedHost === "storage.azorafly.com");
+          });
+          cachedSourceAllowed = cachedMatchesArabic;
+        }
       } else if (firstPage.storage_path) {
         const { data: processing, error: processingError } = await db
           .from("site_chapter_processing_jobs")
@@ -151,12 +164,26 @@ Deno.serve(async (req: Request) => {
           .eq("chapter_id", chapterId)
           .maybeSingle();
         if (processingError) throw processingError;
-        cachedMatchesArabic = Boolean(processing?.source_id) &&
-          activeArabicLinks.some((link: any) => String(link.source_id) === String(processing.source_id));
+        if (processing?.source_id) {
+          let processingSource = sourceById.get(String(processing.source_id));
+          if (!processingSource) {
+            const { data, error } = await db
+              .from("site_content_sources")
+              .select("id,adapter_key,enabled,authorization_status")
+              .eq("id", processing.source_id)
+              .maybeSingle();
+            if (error) throw error;
+            processingSource = data;
+          }
+          cachedSourceAllowed = processingSource?.enabled === true &&
+            processingSource?.authorization_status === "authorized";
+          cachedMatchesArabic = cachedSourceAllowed &&
+            activeArabicLinks.some((link: any) => String(link.source_id) === String(processing.source_id));
+        }
       }
     }
 
-    if (existing?.length && (!activeArabicLinks.length || cachedMatchesArabic)) {
+    if (existing?.length && (cachedMatchesArabic || (!activeArabicLinks.length && cachedSourceAllowed))) {
       if (metadataOnly === true) {
         const pageNumbers = existing
           .map((page) => Number(page.page_number))
