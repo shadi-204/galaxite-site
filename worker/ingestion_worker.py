@@ -329,7 +329,8 @@ def _discover_asura(supabase: Supabase, source: dict[str, Any], job: dict[str, A
                         "allowed_image_hosts": ["cdn.asurascans.com"],
                     },
                 })
-        _refresh_work_chapter_count(supabase, str(work_id))
+        if chapters:
+            _refresh_work_chapter_count(supabase, str(work_id))
         imported += 1
 
     LOG.info("Asura page %s: imported %s/%s works with full chapter metadata.", page, imported, len(listings))
@@ -664,7 +665,8 @@ def _discover_arabic_source(
                     },
                 )
 
-        _refresh_work_chapter_count(supabase, str(work_id))
+        if chapter_items:
+            _refresh_work_chapter_count(supabase, str(work_id))
         if initial_chapters and chapter_items:
             for chapter in chapter_items[-initial_chapters:]:
                 if chapter.get("access_hint") == "locked":
@@ -754,7 +756,8 @@ def _discover(supabase: Supabase, source: dict[str, Any], job: dict[str, Any]) -
                         "external_work_id": str(work_id), "external_chapter_id": str(chapter_id),
                         "payload": payload,
                     })
-        _refresh_work_chapter_count(supabase, str(work_id))
+        if item.get("chapters"):
+            _refresh_work_chapter_count(supabase, str(work_id))
     supabase.update("site_ingestion_jobs", "id=eq." + job["id"], {"status": "completed", "completed_at": datetime.now(timezone.utc).isoformat(), "last_error": None, "locked_at": None, "locked_by": None})
 
 
