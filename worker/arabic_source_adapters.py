@@ -1,6 +1,5 @@
 """Public Arabic catalogue adapters for Team-X and Azora.
 
-        "series_path": re.compile(r"^/series/([a-z0-9-]+)$", re.I),
 No login, cookies, paid-chapter unlock, or access-control bypass is implemented.
 """
 from __future__ import annotations
@@ -15,7 +14,7 @@ SOURCE_CONFIG = {
         "key": "teamx",
         "host": "olympustaff.com",
         "image_hosts": {"cdn.olympustaff.com"},
-        "series_path": re.compile(r"^/series/([A-Za-z0-9._~!$&'()*+,;=%:@-]+)/?$", re.I),
+        "series_path": re.compile(r"^/series/([a-z0-9-]+)$", re.I),
         "chapter_path": re.compile(r"^/series/([a-z0-9-]+)/(\d+(?:\.\d+)?)$", re.I),
         "listing_path": "/series",
     },
