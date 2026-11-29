@@ -184,7 +184,8 @@ def parse_arabic_detail(html: str, page_url: str, adapter_key: str) -> dict:
                 break
     elif cover:
         cover = urljoin(page_url, cover)
-        if urlparse(cover).scheme != "https":
+        cover_host = urlparse(cover).hostname
+        if urlparse(cover).scheme != "https" or cover_host not in config["image_hosts"]:
             cover = ""
 
     page_text = " ".join(parser.text)
@@ -257,6 +258,11 @@ def parse_arabic_chapter(html: str, page_url: str, adapter_key: str) -> dict:
         absolute = urljoin(page_url, image["src"])
         image_url = urlparse(absolute)
         if image_url.scheme != "https" or image_url.hostname not in config["image_hosts"]:
+            continue
+        label = (image.get("alt", "") + " " + image.get("class", "")).casefold()
+        if adapter_key == "teamx_html" and not re.search(r"(episode|chapter|page|صفحة)", label):
+            continue
+        if adapter_key == "azora" and not re.search(r"(page|chapter|صفحة|الفصل)", label):
             continue
         if absolute not in seen:
             seen.add(absolute)
