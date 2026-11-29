@@ -275,8 +275,8 @@ def parse_arabic_chapter(html: str, page_url: str, adapter_key: str) -> dict:
         "فصل مقفل", "كوميك مدفوع", "فصل مدفوع",
         "يرجى تسجيل الدخول لفتح الفصول", "locked chapter", "paid chapter",
     )
-    # Visible page images take precedence: some themes include hidden purchase
-    # dialogs in every page's HTML, even when the chapter itself is readable.
+    # Team-X may include a generic hidden purchase dialog on free chapters.
+    # Azora paid markers are stricter: preview images do not make a paid chapter public.
     azora_paid_marker = adapter_key == "azora" and re.search(
         r"(?:فصل\s+مدفوع|مدفوع\s+بالكامل|\bمدفوع\b|فصل\s+مقفل|\bpaid\s+chapter\b)",
         body_text,
@@ -291,9 +291,10 @@ def parse_arabic_chapter(html: str, page_url: str, adapter_key: str) -> dict:
     else:
         access = "unavailable"
 
+    public_urls = urls[:200] if access == "public" else []
     return {
-        "page_urls": urls[:200],
+        "page_urls": public_urls,
         "access_status": access,
         "content_language": "ar",
-        "page_count": len(urls),
+        "page_count": len(public_urls),
     }
