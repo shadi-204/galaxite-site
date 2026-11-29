@@ -482,7 +482,7 @@ def _discover_arabic_source(
 
     works = supabase.rows("site_works", "select=id,title,genres,description&limit=1000")
     imported = 0
-    initial_chapters = max(0, min(5, int(os.getenv("ARABIC_INITIAL_CHAPTERS", "1"))))
+    initial_chapters = max(0, min(5, int(os.getenv("ARABIC_INITIAL_CHAPTERS", "0"))))
 
     for entry in listings:
         external_work_id = str(entry["external_id"])
