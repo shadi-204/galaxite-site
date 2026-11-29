@@ -229,6 +229,7 @@ def parse_arabic_detail(html: str, page_url: str, adapter_key: str) -> dict:
             "external_id": external_chapter_id,
             "title": (label or f"الفصل {match.group(2)}")[:300],
             "url": absolute,
+            "access_hint": "locked" if re.search(r"(?:مدفوع|مقفل|paid|locked)", label, re.I) else None,
         }
 
     return {
@@ -276,7 +277,14 @@ def parse_arabic_chapter(html: str, page_url: str, adapter_key: str) -> dict:
     )
     # Visible page images take precedence: some themes include hidden purchase
     # dialogs in every page's HTML, even when the chapter itself is readable.
-    if urls:
+    azora_paid_marker = adapter_key == "azora" and re.search(
+        r"(?:فصل\\s+مدفوع|مدفوع\\s+بالكامل|\\bمدفوع\\b|فصل\\s+مقفل|\\bpaid\\s+chapter\\b)",
+        body_text,
+        re.I,
+    )
+    if azora_paid_marker:
+        access = "locked"
+    elif urls:
         access = "public"
     elif any(marker in body_text for marker in locked_markers):
         access = "locked"
