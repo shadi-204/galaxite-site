@@ -157,7 +157,7 @@ def process_page_ephemerally(
                     source_language=detected_language,
                     target_language="ar",
                 ).strip()
-                if not arabic or not re.search(r"[\\u0600-\\u06ff]", arabic):
+                if not arabic or not re.search(r"[\u0600-\u06ff]", arabic):
                     raise PageProcessingError("Translation provider did not return readable Arabic text.")
                 translated.append({**region, "source_text": text, "translated_text": arabic})
             except PageProcessingError:
