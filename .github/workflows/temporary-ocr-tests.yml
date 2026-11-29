@@ -174,7 +174,11 @@ jobs:
             updated_at timestamptz NOT NULL DEFAULT now()
           );
           CREATE OR REPLACE FUNCTION public.is_admin()
-          RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
+          RETURNS boolean LANGUAGE sql STABLE AS $ SELECT false $;
+          CREATE OR REPLACE FUNCTION public.is_owner()
+          RETURNS boolean LANGUAGE sql STABLE AS $ SELECT false $;
+          CREATE OR REPLACE FUNCTION auth.uid()
+          RETURNS uuid LANGUAGE sql STABLE AS $ SELECT NULL::uuid $;
           SQL
           psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261129020000_multi_source_work_identity.sql
           SOURCE_RESULTS=$(psql -qAt -F '|' -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT adapter_key, enabled, authorization_status, base_url FROM public.site_content_sources WHERE source_key='teamx';")
