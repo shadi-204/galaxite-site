@@ -171,7 +171,7 @@ def _load_work_identity_index(supabase: Supabase) -> tuple[list[dict[str, Any]],
     alias_rows = _fetch_all_rows(
         supabase, "site_work_aliases", "id,work_id,alias,alias_kind"
     )
-    trusted_kinds = {"primary", "source", "alternate", "romanized"}
+    trusted_kinds = {"primary", "source", "alternate", "romanized", "english", "arabic"}
     aliases_by_work: dict[str, list[str]] = {}
     for row in alias_rows:
         if row.get("alias_kind") not in trusted_kinds:
