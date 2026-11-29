@@ -276,7 +276,7 @@ Deno.serve(async (req: Request) => {
         clearTimeout(timeout);
       }
 
-      const urls = extractImageUrls(html, source.href, adapter);
+      const urls = extractImageUrls(html, currentSourceUrl.href, adapter);
       const visibleText = html.replace(/<[^>]*>/g, " ");
       const locked = /فصل\s+مقفل|كوميك\s+مدفوع|فصل\s+مدفوع|مدفوع\s+بالكامل|يرجى\s+تسجيل\s+الدخول\s+لفتح|locked\s+chapter|paid\s+chapter/i.test(visibleText);
       const azoraPaid = adapter === "azora"
