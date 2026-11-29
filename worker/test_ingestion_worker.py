@@ -79,7 +79,7 @@ class ArabicSourceFetchTests(unittest.TestCase):
 
     def test_locked_azora_chapter_is_skipped_without_downloading_images(self):
         db = FakeSupabase()
-        html = b"<p>فصل مقفل</p><p>كوميك مدفوع</p><p>يرجى تسجيل الدخول لفتح الفصول</p>"
+        html = "<p>فصل مقفل</p><p>كوميك مدفوع</p><p>يرجى تسجيل الدخول لفتح الفصول</p>".encode("utf-8")
         with patch.object(ingestion_worker, "_request", return_value=(html, "text/html")):
             _fetch_chapter(
                 db, self.source("azora"),
