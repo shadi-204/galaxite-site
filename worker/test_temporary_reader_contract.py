@@ -35,13 +35,15 @@ class TemporaryReaderContractTests(unittest.TestCase):
         self.assertIn('/storage/v1/object/authenticated/galaxite-chapters/', gateway)
         self.assertNotIn('storage/v1/object/public/', gateway)
 
-    def test_reader_has_no_original_fallback_and_cleans_blob_urls(self):
+    def test_reader_has_safe_original_fallback_and_cleans_blob_urls(self):
         reader = self.read("temporary-reader.js")
         self.assertIn("URL.createObjectURL(blob)", reader)
         self.assertIn("URL.revokeObjectURL(url)", reader)
         self.assertIn("blobUrls.clear()", reader)
         self.assertIn("controller.abort()", reader)
-        self.assertIn("لم نعرض الصفحة الأصلية", reader)
+        self.assertIn("isAllowedOriginalImageUrl", reader)
+        self.assertIn("translationError?.status !== 503", reader)
+        self.assertIn("النسخة الأصلية مؤقتًا", reader)
         self.assertIn("140000", reader)
 
     def test_gateway_uses_persistent_r2_cache_with_integrity_checks(self):
