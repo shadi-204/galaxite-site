@@ -221,15 +221,15 @@ async function sourcesView() {
     const authLabel = { pending: "بانتظار الموافقة", authorized: "مصرح", restricted: "موقوف" };
     const jobLabel = { queued: "في الانتظار", running: "قيد التنفيذ", downloading: "جارٍ التنزيل", ocr: "استخراج النص", cleaning: "تنظيف الصور", translating: "الترجمة", typesetting: "تركيب النص", ready: "جاهز", published: "منشور", completed: "مكتمل", failed: "فشل", needs_attention: "يحتاج تدخل", cancelled: "ملغي" };
     host.innerHTML = `
-      <div class="panel"><div class="top"><h2>مصادر المحتوى</h2><button class="btn pri" id="addSource">+ إضافة مصدر</button></div>
+      <div class="panel"><div class="top"><h2>مصادر المحتوى</h2><button class="btn pri" id="addSource" ${canReviewMatches !== true ? "disabled" : ""}>+ إضافة مصدر</button></div>
         <p style="color:var(--mut);line-height:1.9">الموصلات المدعومة تشمل Asura وTeam-X وAzora. فعّل المصدر فقط بعد التأكد من الإذن وإضافة عنوانه. الأعمال والفصول الجديدة تُستورد كمسودات غير منشورة، ولا يظهر أي محتوى للقراء قبل مراجعة المالك ونشره.</p>
         <div class="tw"><table><thead><tr><th>المصدر</th><th>عنوان المصدر</th><th>المعالج</th><th>حالة الإذن</th><th>التفعيل</th><th>الفحص كل</th></tr></thead><tbody>
         ${(sources || []).map((source) => `<tr>
           <td><b>${esc(source.display_name)}</b><br><small dir="ltr">${esc(source.source_key)}</small></td>
-          <td><input type="url" data-source-url="${esc(source.id)}" value="${esc(source.base_url || "")}" placeholder="https://..." style="min-width:180px" aria-label="عنوان المصدر"></td>
+          <td><input type="url" data-source-url="${esc(source.id)}" value="${esc(source.base_url || "")}" placeholder="https://..." style="min-width:180px" aria-label="عنوان المصدر" ${canReviewMatches !== true ? "disabled" : ""}></td>
           <td dir="ltr">${esc(source.adapter_key)}</td>
-          <td><select data-source-auth="${esc(source.id)}">${["pending","authorized","restricted"].map((state) => `<option value="${state}" ${source.authorization_status === state ? "selected" : ""}>${authLabel[state]}</option>`).join("")}</select></td>
-          <td><label class="sw"><input type="checkbox" data-source-enabled="${esc(source.id)}" ${source.enabled ? "checked" : ""} ${!workerReady || !supportedAdapters.has(source.adapter_key) || source.authorization_status !== "authorized" || !source.base_url ? "disabled" : ""}> مفعل</label></td>
+          <td><select data-source-auth="${esc(source.id)}" ${canReviewMatches !== true ? "disabled" : ""}>${["pending","authorized","restricted"].map((state) => `<option value="${state}" ${source.authorization_status === state ? "selected" : ""}>${authLabel[state]}</option>`).join("")}</select></td>
+          <td><label class="sw"><input type="checkbox" data-source-enabled="${esc(source.id)}" ${source.enabled ? "checked" : ""} ${canReviewMatches !== true || !workerReady || !supportedAdapters.has(source.adapter_key) || source.authorization_status !== "authorized" || !source.base_url ? "disabled" : ""}> مفعل</label></td>
           <td>${Number(source.poll_interval_minutes)} دقيقة</td>
         </tr>`).join("") || '<tr><td colspan="6" class="empty">لا توجد مصادر.</td></tr>'}
         </tbody></table></div>
@@ -271,6 +271,7 @@ async function sourcesView() {
       }
     };
     $("#addSource").onclick = () => {
+      if (canReviewMatches !== true) { toast("إدارة المصادر متاحة للمالك فقط."); return; }
       modal("<h2>إضافة مصدر محتوى</h2><form id=\"source-form\"><label for=\"source-name\">اسم المصدر</label><input id=\"source-name\" required maxlength=\"80\" placeholder=\"اسم الموقع\"><label for=\"source-key\">المعرّف التقني (إنجليزي)</label><input id=\"source-key\" required maxlength=\"50\" placeholder=\"source_name\" dir=\"ltr\"><label for=\"source-adapter\">اسم المعالج</label><input id=\"source-adapter\" required maxlength=\"50\" dir=\"ltr\"><label for=\"source-url\">رابط الموقع (اختياري)</label><input id=\"source-url\" type=\"url\" placeholder=\"https://...\" dir=\"ltr\"><div class=\"err\" id=\"source-error\" role=\"alert\"></div><div class=\"acts\"><button class=\"btn pri\">إضافة مع إيقاف المصدر</button><button type=\"button\" class=\"btn\" id=\"source-cancel\">إلغاء</button></div></form>");
       $("#source-cancel").onclick = closeModal;
       $("#source-form").onsubmit = async (event) => {
@@ -292,6 +293,11 @@ async function sourcesView() {
       const auth = event.target.closest("[data-source-auth]");
       const enabled = event.target.closest("[data-source-enabled]");
       const urlInput = event.target.closest("[data-source-url]");
+      if ((auth || enabled || urlInput) && canReviewMatches !== true) {
+        toast("إدارة المصادر متاحة للمالك فقط.");
+        sourcesView();
+        return;
+      }
       try {
         if (urlInput) {
           const value = urlInput.value.trim();
