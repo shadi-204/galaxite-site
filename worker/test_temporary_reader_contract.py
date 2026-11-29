@@ -82,6 +82,43 @@ class TemporaryReaderContractTests(unittest.TestCase):
         self.assertIn("feature-temporary-ocr-reader.galaxite-preview.pages.dev", deployment)
         self.assertIn("short-lived (5-minute) presigned GET URL", deployment)
 
+    def test_arabic_sources_use_verified_public_pages_without_ocr(self):
+        refresh = self.read("supabase/functions/refresh-chapter-images/index.ts")
+        gateway = self.read("supabase/functions/translate-chapter-page/index.ts")
+        catalog = self.read("catalog.js")
+        adapters = self.read("worker/arabic_source_adapters.py")
+        worker = self.read("worker/ingestion_worker.py")
+        self.assertIn("teamx_html", refresh)
+        self.assertIn("azorafly.com", refresh)
+        self.assertIn("cdn.olympustaff.com", refresh)
+        self.assertIn("storage.azorafly.com", gateway)
+        self.assertIn('content_language=eq.ar', gateway)
+        self.assertIn("originalArabicBlob", catalog)
+        self.assertIn("parse_arabic_listing", adapters)
+        self.assertIn("_discover_arabic_source", worker)
+        self.assertIn('authorization_status") != "authorized"', worker)
+
+    def test_paid_arabic_chapters_are_not_unlocked_or_fetched(self):
+        adapters = self.read("worker/arabic_source_adapters.py")
+        refresh = self.read("supabase/functions/refresh-chapter-images/index.ts")
+        self.assertIn('"فصل مقفل"', adapters)
+        self.assertIn('"كوميك مدفوع"', adapters)
+        self.assertIn('link.access_status === "locked"', refresh)
+        self.assertNotIn("purchase", adapters.lower())
+        self.assertNotIn("cookies", adapters.lower())
+
+    def test_worker_never_follows_external_redirects(self):
+        worker = self.read("worker/ingestion_worker.py")
+        self.assertIn("class _NoRedirect", worker)
+        self.assertIn("Only public HTTPS URLs on port 443 are allowed.", worker)
+
+    def test_translation_gateway_returns_existing_arabic_without_ocr(self):
+        gateway = self.read("supabase/functions/translate-chapter-page/index.ts")
+        self.assertIn('content_language=eq.ar', gateway)
+        self.assertIn('teamx_html: "cdn.olympustaff.com"', gateway)
+        self.assertIn('azora: "storage.azorafly.com"', gateway)
+        self.assertIn("return new Response(asArrayBuffer(sourceBytes)", gateway)
+
     def test_page_discovery_rejects_missing_or_nonsequential_pages(self):
         catalog = self.read("catalog.js")
         self.assertIn('throw new Error("chapter_page_order_invalid")', catalog)
