@@ -317,7 +317,17 @@ def match_work_candidates(
     review_matches.sort(key=lambda item: (-item[0], item[1]))
 
     if len(auto_matches) == 1:
-        _, candidate_id, result = auto_matches[0]
+        auto_score, candidate_id, result = auto_matches[0]
+        close_reviews = [item for item in review_matches if item[0] >= auto_score - 0.12]
+        if close_reviews:
+            alternatives = [candidate_id, *(item[1] for item in close_reviews)]
+            review_result = {
+                **result,
+                "decision": "review",
+                "candidate_work_ids": alternatives,
+                "evidence": list(result.get("evidence") or []) + ["competing_close_candidate_requires_owner_review"],
+            }
+            return {"decision": "review", "candidate_work_id": candidate_id, "match_result": review_result}
         return {"decision": "auto_link", "candidate_work_id": candidate_id, "match_result": result}
 
     if len(auto_matches) > 1:
