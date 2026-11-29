@@ -1,6 +1,6 @@
 # Galaxite ingestion worker
 
-This worker supports two ingestion modes: an explicitly authorized Galaxite JSON feed, and the Asura Scans public-page adapter (`asura_scans`) for a source that the operator has permission to ingest. It does not sign in, bypass access controls, or fetch chapters that require access. Every imported work/chapter is created as unpublished and requires owner review. Nothing is automatically published.
+This worker supports explicitly authorized Galaxite JSON feeds plus public catalogue adapters for Asura, Team-X, and Azora. Team-X and Azora are metadata-first Arabic sources; their chapter images are fetched only when the page is visibly public. It does not sign in, bypass access controls, unlock paid chapters, or publish automatically. New works and chapters remain unpublished until an Owner reviews them.
 
 ## Feed contract
 
@@ -33,11 +33,25 @@ The authorized source must serve `https://YOUR-DOMAIN/galaxite-feed.json`:
 
 Only use content you own or have written permission to ingest. The worker restricts page URLs to the same host as the registered feed, HTTPS only, public IP addresses only, images up to 18 MiB each, 200 pages per chapter, and 100 works per feed. It rejects unknown adapters and non-authorized/disabled sources.
 
-## Asura Scans adapter
+## Public source adapters
 
-The `asura_scans` adapter reads the public browse pages (`/browse?page=N`), comic detail pages (`/comics/{slug-id}`), and publicly accessible chapter pages. It processes one browse page per discovery job to keep each run bounded. It imports chapter metadata for discovered series and queues page downloads for only the newest three chapters per series by default. Configure `ASURA_INITIAL_CHAPTERS` (0–10) and `ASURA_BROWSE_PAGES` (1–30) to adjust those limits. Page images are accepted only from `cdn.asurascans.com`; premium/login-gated chapters are not bypassed and will be marked for attention if their pages are unavailable.
+### Asura Scans
 
-For Asura, register `base_url=https://asurascans.com/comics` and `adapter_key=asura_scans`. Keep the source disabled until the private worker is deployed and its health has been verified. The database currently has duplicate legacy Asura source rows; consolidate to one enabled row before starting live ingestion.
+The `asura_scans` adapter reads the public browse pages, comic detail pages, and publicly accessible chapter pages. It imports work/chapter metadata and stores only page URL metadata for its selected newest chapters. It does not download chapter image bytes in this adapter. New records remain unpublished; a page being available is not approval to publish.
+
+### Team-X
+
+The `teamx_html` adapter reads the public catalogue at `https://olympustaff.com/series?page=N`, public series pages at `/series/{slug}`, and public chapter pages at `/series/{slug}/{chapter}`. Chapter images are accepted only from `cdn.olympustaff.com` and only when the page exposes an episode/page image element. The parser does not use login cookies or paid-chapter purchase flows.
+
+### Azora
+
+The `azora` adapter reads public catalogue pages at `https://azorafly.com/?page=N`, series pages at `/series/{slug}`, and chapter pages at `/series/{slug}/chapter-{number}`. Chapter images are accepted only from `storage.azorafly.com` and visible page-image elements. A locked chapter or a page without public images is marked `locked`/ `unavailable`; it is not downloaded.
+
+### Multi-source identity and reader routing
+
+Each external work is recorded in `site_work_source_links`; each chapter gets a separate `site_chapter_source_links` row with language and access status. Exact normalized titles can link to an existing work. Fuzzy candidates are marked `pending_review` and are not merged until an Owner confirms the match. New works and chapters are inserted unpublished.
+
+All chapter metadata is imported. To keep ingestion bounded, only the newest chapter per work is pre-fetched by default (`ARABIC_INITIAL_CHAPTERS=1`). Other public chapters are resolved on demand by `refresh-chapter-images`. When a verified Team-X/Azora Arabic page is selected, `translate-chapter-page` serves its original Arabic image bytes through the gateway without invoking OCR, Argos, or R2 translation caching. Asura/English pages continue through the temporary OCR pipeline.
 
 ## Run through free GitHub Actions
 
@@ -71,7 +85,7 @@ The service-role key is highly privileged. Do not paste it into chat, commit it,
 4. The worker queues `discover_works` automatically at the configured polling interval.
 5. Review imported items in the Galaxite admin dashboard and publish manually.
 
-The worker currently implements scheduled `discover_works`, `fetch_chapter`, and Asura-specific `fetch_asura_chapter`. Chapter localization/OCR/cleaning/translation/typesetting are separate stages and are not claimed to be automated by this worker. Private chapter images remain in the private Storage bucket. Configure the site's signed-URL reader before exposing those images to readers.
+The worker implements scheduled `discover_works`, `fetch_chapter`, and Asura-specific `fetch_asura_chapter`. OCR/cleaning/translation/typesetting remain separate and are not used for chapters already translated into Arabic. Private chapter images remain in the private Storage bucket and are served only through the reader gateway.
 
 
 ### Optional offline translation setup
@@ -164,12 +178,3 @@ Run its lightweight tests (Pillow, NumPy, and headless OpenCV; no model download
 python -m pip install Pillow
 python -m unittest discover -s worker -p 'test_*.py'
 ```
-
-### Temporary page localization pipeline (not yet connected to the live reader)
-
-- `temporary_translation.py` translates OCR regions with preinstalled Argos language packs only: English → Arabic, or Korean → English → Arabic. It never downloads models and rejects low-confidence or untranslated regions.
-- `temporary_page_localizer.py` composes OCR → translation → LaMa cleanup → BubblePop bubble matching → Arabic lettering for one page. Intermediate files live only inside a temporary directory that is removed after the request; the result is returned as WEBP bytes and is not uploaded or persisted by this module.
-- The caller must hold the returned bytes only in a short-lived response/cache layer. It must not fall back to the original page when processing fails.
-- This is a tested worker-side pipeline component, **not a deployed HTTP endpoint and not yet wired into the browser reader**. The current static reader still uses the existing signed page-image URLs. A private request/response worker and its short-lived cache integration are still required before Arabic can appear automatically when a reader opens a chapter.
-- The worker requires the optional OCR, translation, LaMa, BubblePop, and Arabic-font dependencies/models described above. Missing packs, models, RAQM, bubble matches, or fitting space must fail closed rather than display foreign dialogue as if it were Arabic.
-
