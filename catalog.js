@@ -449,7 +449,14 @@
       body: JSON.stringify({ chapterId, pageNumber: number }),
     });
     if (!response.ok) {
-      const error = new Error("translation_page_unavailable");
+      let code = "translation_page_unavailable";
+      try {
+        const payload = await response.json();
+        if (typeof payload?.error === "string") code = payload.error;
+      } catch { /* The status remains the fallback signal. */ }
+      const error = new Error(code);
+      error.code = code;
+      error.status = response.status;
       const retryAfterSeconds = Number(response.headers.get("Retry-After"));
       error.retryAfterMs = Number.isFinite(retryAfterSeconds)
         ? Math.max(0, Math.min(15000, retryAfterSeconds * 1000))
