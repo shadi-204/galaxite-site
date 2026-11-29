@@ -108,7 +108,8 @@ def _clean_title(value: str) -> str:
     value = re.sub(r"\s+", " ", str(value or "")).strip()
     value = re.sub(r"\s*[|–—-]\s*(?:Team-X|Teamx|Azora Manga|AZORA MANGA).*$", "", value, flags=re.I)
     value = re.sub(r"\s+(?:مانجا مترجمة|مانهوا|مانجا)\s*$", "", value, flags=re.I)
-    value = re.sub(r"^(?:مستمرة|مكتمل|مكتملة|متروك|متوقفة)\s+", "", value, flags=re.I)
+    value = re.sub(r"^(?:مستمرة|مكتمل|مكتملة|متروك|متوقفة|قادم قريبًا)\\s+", "", value, flags=re.I)
+    value = re.sub(r"^(?:مانها صيني|مانها كوري|مانها ياباني|مانهوا كورية|مانهوا كوري|مانجا صينية|مانجا)\\s+", "", value, flags=re.I)
     return value.strip(" -|–—")
 
 
