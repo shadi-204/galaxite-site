@@ -461,10 +461,11 @@ def _discover_arabic_source(
             + __import__("urllib.parse", fromlist=["quote"]).quote(external_work_id, safe="")
             + "&limit=1",
         )
-        if prior_link and prior_link[0].get("link_status") in {"rejected", "pending_review"}:
-            # Never overwrite a human match decision or import chapters before
-            # the Owner resolves an ambiguous cross-source work identity.
+        if prior_link and prior_link[0].get("link_status") == "pending_review":
+            # Never import chapters before the Owner resolves an ambiguous
+            # cross-source work identity.
             continue
+        force_new_work = bool(prior_link and prior_link[0].get("link_status") == "rejected")
 
         detail_raw, _ = _request(
             entry["url"], {"Accept": "text/html"}, max_bytes=6 * 1024 * 1024
@@ -481,7 +482,7 @@ def _discover_arabic_source(
         match_result = None
         if prior_link and prior_link[0].get("link_status") == "confirmed":
             work_id = prior_link[0].get("work_id")
-        else:
+        elif not force_new_work:
             candidates = []
             for candidate in works:
                 result = compare_work(
@@ -561,7 +562,11 @@ def _discover_arabic_source(
             },
             "link_status": "confirmed",
             "match_confidence": 1,
-            "match_evidence": {"source_identity": "new_source_work" if not match_result else "exact_title"},
+            "match_evidence": (
+                {"owner_decision": "different_works"}
+                if force_new_work
+                else {"source_identity": "new_source_work" if not match_result else "exact_title"}
+            ),
         }
         supabase.upsert("site_work_source_links", "source_id,external_work_id", link)
 
