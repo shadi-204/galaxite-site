@@ -122,6 +122,9 @@ Deno.serve(async (req: Request) => {
     if (sourceLinkId) {
       links = links.filter((link: any) => String(link.id || "") === sourceLinkId);
       if (!links.length) return json({ error: "Chapter source variant not found." }, 404);
+      if (originalOnly === true && String(links[0].content_language || "") !== String(contentLanguage)) {
+        return json({ error: "Chapter source language does not match." }, 400);
+      }
     } else if (originalOnly === true) {
       links = links.filter((link: any) => String(link.content_language || "") === String(contentLanguage));
       if (!links.length) return json({ error: "Chapter source language is unavailable." }, 404);
