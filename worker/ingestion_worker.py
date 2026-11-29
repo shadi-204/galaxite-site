@@ -185,8 +185,8 @@ def _discover_asura(supabase: Supabase, source: dict[str, Any], job: dict[str, A
     browse_url = f"https://asurascans.com/browse/comics?page={page}"
     raw, _ = _request(browse_url, {"Accept": "text/html"}, max_bytes=4 * 1024 * 1024)
     listings = parse_listing(raw.decode("utf-8", "replace"), browse_url)
-    initial_chapters = max(0, min(10, int(os.getenv("ASURA_INITIAL_CHAPTERS", "1"))))
-    link_works = max(0, min(20, int(os.getenv("ASURA_INITIAL_WORKS_WITH_CHAPTERS", "20"))))
+    initial_chapters = max(0, min(10, int(os.getenv("ASURA_INITIAL_CHAPTERS", "0"))))
+    link_works = max(0, min(20, int(os.getenv("ASURA_INITIAL_WORKS_WITH_CHAPTERS", "0"))))
     LOG.info("Asura page %s: found %s works; importing complete chapter metadata.", page, len(listings))
 
     imported = 0
