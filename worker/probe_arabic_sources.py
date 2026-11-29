@@ -110,7 +110,7 @@ def probe(adapter: str, base_url: str) -> None:
                             )
                             js_text = js_bytes.decode("utf-8", "replace")
                             snippets = re.findall(
-                                r"[^\\"']{0,80}(?:/api/|api/|series|pagination|page=)[^\\"']{0,120}",
+                                r'[^"\']{0,80}(?:/api/|api/|series|pagination|page=)[^"\']{0,120}',
                                 js_text,
                                 re.I,
                             )
