@@ -26,6 +26,14 @@ jobs:
       - name: Validate JavaScript, HTML assets, service worker, and public configuration
         run: node scripts/validate-galaxite.mjs
 
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Type-check Supabase Edge Functions
+        run: deno check supabase/functions/refresh-chapter-images/index.ts supabase/functions/translate-chapter-page/index.ts
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
