@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Galaxite ingestion worker for explicitly authorized JSON feeds.
+"""Galaxite ingestion worker for explicitly authorized source adapters.
 
-The worker never scrapes arbitrary comic websites. A source must expose a
-Galaxite JSON manifest and be explicitly marked authorized in Supabase.
-All discovered works/chapters remain unpublished for owner review.
+Supported adapters are Galaxite JSON feeds, Asura, Team-X, and Azora. Source
+requests are HTTPS-only, public-host-only, and redirects are blocked. Public
+chapter pages are never unlocked or fetched through paid access. Discovered
+works and chapters remain unpublished for Owner review.
 """
 from __future__ import annotations
 
