@@ -51,6 +51,60 @@ class WorkMatchingTests(unittest.TestCase):
         )
         self.assertEqual(result["decision"], "review")
 
+    def test_arabic_description_matches_english_plot_concepts_automatically(self):
+        result = compare_work(
+            {
+                "title": "The Awakening Hunter",
+                "type": "مانهوا",
+                "genres": ["أكشن", "فانتازيا"],
+                "description": "صياد يدخل زنزانة ويستخدم نظاما لرفع مستواه ويقاتل الوحوش والتنانين.",
+                "cover_hash": "aaaaaaaa",
+            },
+            {
+                "title": "Dungeon System Hunter",
+                "type": "مانهوا",
+                "genres": ["Action", "Fantasy"],
+                "description": "A hunter enters a dungeon and uses a system to raise his level while fighting monsters and dragons.",
+                "cover_hash": "ffffffff",
+            },
+        )
+        self.assertEqual(result["decision"], "auto_link")
+        self.assertGreaterEqual(result["signals"]["shared_plot_concepts"], 5)
+        self.assertFalse(result["signals"]["cover_used_for_decision"])
+
+    def test_different_cover_art_does_not_block_a_strong_text_match(self):
+        result = compare_work(
+            {
+                "title": "Solo Leveling",
+                "description": "A hunter enters a dungeon and fights monsters using a system.",
+                "cover_hash": "aaaaaaaa",
+            },
+            {
+                "title": "Solo Leveling",
+                "description": "A hunter enters a dungeon and fights monsters using a system.",
+                "cover_hash": "ffffffff",
+            },
+        )
+        self.assertEqual(result["decision"], "auto_link")
+        self.assertFalse(result["signals"]["cover_used_for_decision"])
+
+    def test_cross_language_plot_similarity_without_title_signal_needs_review(self):
+        result = compare_work(
+            {
+                "title": "A Very Different Story",
+                "type": "مانهوا",
+                "genres": ["أكشن", "فانتازيا"],
+                "description": "صياد يدخل زنزانة ويستخدم نظاما لرفع مستواه ويقاتل الوحوش.",
+            },
+            {
+                "title": "Completely Unrelated Title",
+                "type": "مانهوا",
+                "genres": ["Action", "Fantasy"],
+                "description": "A hunter enters a dungeon and uses a system to raise his level while fighting monsters.",
+            },
+        )
+        self.assertNotEqual(result["decision"], "auto_link")
+
     def test_shared_genres_alone_do_not_create_a_review_candidate(self):
         result = compare_work(
             {
