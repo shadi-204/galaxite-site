@@ -112,7 +112,7 @@ class TemporaryReaderContractTests(unittest.TestCase):
         adapter = self.read("worker/arabic_source_adapters.py")
         worker = self.read("worker/ingestion_worker.py")
         self.assertIn('"pagination": "sitemap_chunks"', adapter)
-        self.assertIn('"batch_size": 20', adapter)
+        self.assertIn('"batch_size": 10', adapter)
         self.assertIn('sitemap_total_pages', worker)
         self.assertIn('if config.get("pagination") == "sitemap_chunks"', worker)
 
