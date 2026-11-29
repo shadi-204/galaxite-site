@@ -39,6 +39,15 @@ const chaptersFor = (w) => {
     is_premium: null
   }));
 };
+const chapterVariantHref = (w, chapter, variant) => {
+  if (!variant) return `#/r/${slug(w)}/${chapter.number}`;
+  const sourceToken = variant.sourceLinkId || "legacy";
+  return `#/r/${slug(w)}/${chapter.number}/${encodeURIComponent(sourceToken)}/${variant.language === "en" ? "en" : "ar"}`;
+};
+const orderedChapterVariants = (chapter) => {
+  const variants = Array.isArray(chapter.sourceVariants) ? [...chapter.sourceVariants] : [];
+  return variants.sort((a, b) => (a.language === "ar" ? 0 : 1) - (b.language === "ar" ? 0 : 1));
+};
 function cover(w, cls = "") {
   return w.cover ? `<img class="cover ${cls}" src="${esc(w.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
     : `<div class="cover art ${cls}" style="background:${grad(w.title)};--h:${hue(w.title)}"><b class="ini">${esc([...w.title][0].toUpperCase())}</b><span>${esc(w.title)}</span></div>`;
@@ -276,6 +285,14 @@ function series(w) {
   <div class="ctl"><input id="sq" type="search" placeholder="ابحث برقم أو اسم الفصل..." value="${esc(seriesQuery)}" aria-label="بحث في الفصول"><button id="so" class="btn">${seriesSort === "new" ? "الأحدث" : "الأقدم"}</button><button id="ma" class="btn">تحديد الكل كمقروء</button></div>
   <div class="chl">${visible.map((chapter) => {
     const number = chapter.number;
+    const variants = orderedChapterVariants(chapter);
+    const defaultVariant = variants.find((variant) => variant.language === "ar") || variants[0] || null;
+    const defaultChapterHref = chapterVariantHref(w, chapter, defaultVariant);
+    const languageLinks = variants.map((variant) => {
+      const label = variant.language === "ar" ? "العربية" : "English";
+      const active = variant === defaultVariant ? " is-default" : "";
+      return `<a class="chapter-language${active}" href="${chapterVariantHref(w, chapter, variant)}" lang="${variant.language}">${label}</a>`;
+    }).join("");
     const premium = VX.premium(w, number), locked = premium && VX.locked(w, number);
     const latest = chapters[0]?.number;
     const isRead = (prog[w.title] || 0) >= number;
@@ -294,10 +311,11 @@ function series(w) {
       (prog[w.title] || 0) === number ? "وصلت هنا" : ""
     ].filter(Boolean).join(" · ");
     return `<div class="chr ${locked ? "lk" : ""} ${isRead ? "rd" : ""}">
-      <a class="chapter-main" href="#/r/${slug(w)}/${number}">
+      <a class="chapter-main" href="${defaultChapterHref}">
         <span class="thm" style="background:${grad(w.title + number, number)}">${w.cover ? `<img class="chapter-thumb" src="${esc(w.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : locked ? "🔒" : "›"}</span>
         <span class="cn"><b>${esc(chapterDisplayTitle(chapter, number))}</b><small class="chapter-meta">${chapterMeta}</small></span>
       </a>
+      ${languageLinks ? `<div class="chapter-languages" aria-label="لغات الفصل">${languageLinks}</div>` : ""}
       ${locked ? `<span class="price">${VX.coin}<b>${VX.LOCK_COST}</b></span>` : `<span class="chapter-end">${premium ? `<span class="price ok">مفتوح</span>` : ""}<button class="chapter-heart" type="button" data-chapter-id="${esc(chapter.id || "")}" aria-label="أعجبني الفصل ${number}" aria-pressed="false"><span class="chapter-heart-icon" aria-hidden="true">♡</span><b class="chapter-heart-count">…</b></button></span>`}
     </div>`;
   }).join("")}</div>${chapterList.length > visible.length ? `<button class="cta alt" id="more" style="margin-top:12px">عرض المزيد (${chapterList.length - visible.length})</button>` : showAll && chapterList.length > 40 ? `<button class="cta alt" id="more" style="margin-top:12px">عرض أقل</button>` : chapters.length ? "" : '<p class="empty">لسه مفيش فصول منشورة للعمل ده.</p>'}`;
@@ -310,7 +328,7 @@ function series(w) {
   $("#mark").onclick = () => { marks = marks.includes(w.title) ? marks.filter((t) => t !== w.title) : [...marks, w.title]; store.set("marks", marks); series(w); };
   if ($("#reportWork")) $("#reportWork").onclick = () => window.GalaxiteReports?.open({ targetType: "work", targetId: slug(w), targetTitle: w.title, targetPath: `#/s/${slug(w)}` });
 }
-function reader(w, ch) {
+function reader(w, ch, sourceLinkId = "", language = "ar") {
   let chapters = chaptersFor(w);
   // Direct reader links can render before the complete chapter list arrives.
   if (!chapters.length) chapters = [{ number: Number(ch), title: `الفصل ${Number(ch)}` }];
@@ -328,10 +346,10 @@ function reader(w, ch) {
   $("#app").innerHTML = `<div class="reader-topbar"><a class="back" href="#/s/${slug(w)}">← ${esc(w.title)}</a><select id="cj" aria-label="انتقل لفصل">${options}</select>
   <span><button id="zo" type="button" aria-label="إبطاء التمرير التلقائي" title="إبطاء التمرير التلقائي">−</button><button id="zi" type="button" aria-label="تسريع التمرير التلقائي" title="تسريع التمرير التلقائي">+</button></span>
   <span>${previous !== null ? `<a href="#/r/${slug(w)}/${previous}">الفصل السابق</a>` : ""}${next !== null ? `<a href="#/r/${slug(w)}/${next}">الفصل التالي</a>` : ""}</span></div>
-  <div class="prg"><i id="pg"></i></div><div class="pages" style="max-width:${store.get("zoom", 760)}px"><div class="reader-empty gx-reader-state" role="status"><b>جاري تجهيز الصفحات بالعربية...</b><p>سيتم تحميل الصفحات بالترتيب أثناء القراءة.</p></div></div>
+  <div class="prg"><i id="pg"></i></div><div class="pages" style="max-width:${store.get("zoom", 760)}px"><div class="reader-empty gx-reader-state" role="status"><b>جاري تحميل الصفحات الأصلية...</b><p>اختر اللغة المتاحة لهذا الفصل من قائمة الفصول.</p></div></div>
   <div class="rend"><p>نهاية ${esc(chapterTitle)}</p>${next !== null ? `<a class="cta" href="#/r/${slug(w)}/${next}">الفصل التالي ←</a>` : `<p>وصلت لأحدث فصل متاح 🎉</p>`}<button class="cta alt" id="reportChapter" type="button">الإبلاغ عن مشكلة في الفصل</button><a class="cta alt" href="#/s/${slug(w)}">كل الفصول</a></div>`;
 }
-function readerInit(w, ch) {
+function readerInit(w, ch, sourceLinkId = "", language = "ar") {
   const previousCleanup = window.GALAXITE_READER_CLEANUP;
   if (typeof previousCleanup === "function") previousCleanup();
   window.GALAXITE_READER_CLEANUP = null;
@@ -384,7 +402,7 @@ function readerInit(w, ch) {
   const pageBox = document.querySelector(".pages");
   if (pageBox) {
     if (typeof window.GALAXITE_INIT_TRANSLATED_READER === "function") {
-      const cleanupTranslatedReader = window.GALAXITE_INIT_TRANSLATED_READER(w, ch, pageBox);
+      const cleanupTranslatedReader = window.GALAXITE_INIT_TRANSLATED_READER(w, ch, pageBox, sourceLinkId, language);
       window.GALAXITE_READER_CLEANUP = () => {
         removeReaderTopbarScroll();
         if (typeof cleanupTranslatedReader === "function") cleanupTranslatedReader();
@@ -511,7 +529,14 @@ function route() {
   if ((p[0] === "s" || p[0] === "r") && !w) return notFound();
   if ((p[0] === "s" || p[0] === "r") && w && !ensureWorkChapters(w, p[0], location.hash)) return;
   if (p[0] === "s" && w) { document.title = w.title + " | Galaxite"; return series(w); }
-  if (p[0] === "r" && w) { document.title = `${w.title} - الفصل ${+p[2] || 1}`; reader(w, +p[2] || 1); return readerInit(w, Math.max(1, Math.min(w.chapters, +p[2] || 1))); }
+  if (p[0] === "r" && w) {
+    document.title = `${w.title} - الفصل ${+p[2] || 1}`;
+    const sourceToken = p[3] ? decodeURIComponent(p[3]) : "";
+    const sourceLinkId = sourceToken && sourceToken !== "legacy" ? sourceToken : "";
+    const language = p[4] === "en" ? "en" : "ar";
+    reader(w, +p[2] || 1, sourceLinkId, language);
+    return readerInit(w, Math.max(1, Math.min(w.chapters, +p[2] || 1)), sourceLinkId, language);
+  }
   if (p[0] === "login") { document.title = "دخول | Galaxite"; VX.loginPage(); return post(p); }
   if (p[0] === "profile") { document.title = "حسابي | Galaxite"; VX.profilePage(WORKS, slug); return post(p); }
   if (p[0] === "store") { document.title = "المتجر | Galaxite"; VX.storePage(); return post(p); }
