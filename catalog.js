@@ -1,7 +1,7 @@
 /* Fast Galaxite catalog: cached work cards first, chapter metadata on demand. */
 (() => {
   const WORKS_CACHE_KEY = "galaxite:catalog:works:v4";
-  const CHAPTER_CACHE_KEY = "galaxite:catalog:chapters:v5";
+  const CHAPTER_CACHE_KEY = "galaxite:catalog:chapters:v6";
   const PAGE_URL_CACHE_KEY = "galaxite:reader:page-urls:v1";
   const PAGE_URL_CACHE_TTL = 45 * 60 * 1000;
   const WORKS_CACHE_TTL = 6 * 60 * 60 * 1000;
@@ -189,9 +189,10 @@
           }
           for (const chapter of rows) {
             let variants = byChapter.get(String(chapter.id)) || [];
-            // Older Asura chapters may predate source-link rows.
-            if (!variants.length && chapter.source_url) {
-              variants = [{ sourceLinkId: "", language: "en", sourceUrl: chapter.source_url, adapter: "asura_scans" }];
+            // Older Asura chapters may predate source-link rows, while Arabic
+            // variants may already exist for the same canonical chapter.
+            if (chapter.source_url && !variants.some((variant) => variant.language === "en")) {
+              variants.push({ sourceLinkId: "", language: "en", sourceUrl: chapter.source_url, adapter: "asura_scans" });
             }
             variants.sort((a, b) => (a.language === "ar" ? 0 : 1) - (b.language === "ar" ? 0 : 1));
             chapter.sourceVariants = variants;
