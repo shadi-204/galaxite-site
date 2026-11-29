@@ -77,7 +77,7 @@ Deno.serve(async (req: Request) => {
       .eq("id", chapterId)
       .maybeSingle();
     if (chapterError) throw chapterError;
-    if (!chapter?.is_published || !chapter.source_url) {
+    if (!chapter?.is_published) {
       return json({ error: "Chapter is unavailable or has no public source URL." }, 404);
     }
 
@@ -161,7 +161,7 @@ Deno.serve(async (req: Request) => {
       const adapter = String(sourceConfig.adapter_key || "");
       const config = adapterConfig[adapter];
       if (!config) continue;
-      if (link.access_status === "locked" || link.access_status === "unavailable") continue;
+      if (link.access_status === "locked") continue;
 
       let source: URL;
       try { source = new URL(String(link.source_url || "")); } catch { continue; }
