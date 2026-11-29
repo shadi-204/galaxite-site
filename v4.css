@@ -1064,3 +1064,47 @@ body.gx-home-page .stat3 b {
 @media (prefers-reduced-motion: reduce) {
   .pages .gx-page-loading::before { animation: none; }
 }
+
+
+/* Original-language chapter choices: Arabic is always listed before English. */
+.chr{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  align-items:center;
+  column-gap:12px;
+  row-gap:5px;
+}
+.chr>.chapter-main{grid-column:1;grid-row:1}
+.chr>.chapter-languages{
+  grid-column:1;
+  grid-row:2;
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px;
+  padding-inline-start:60px;
+}
+.chr>.chapter-end,.chr>.price{grid-column:2;grid-row:1 / span 2}
+.chapter-language{
+  display:inline-flex;
+  align-items:center;
+  min-height:27px;
+  padding:2px 10px;
+  border:1px solid var(--line);
+  border-radius:999px;
+  color:var(--mut);
+  font-size:11px;
+  line-height:1.4;
+  text-decoration:none;
+}
+.chapter-language.is-default{
+  color:var(--txt);
+  border-color:var(--acc);
+  background:color-mix(in srgb,var(--acc) 12%,transparent);
+}
+.gx-original-page{display:block;width:100%;height:auto;margin:0 auto 10px;object-fit:contain}
+.gx-original-page-error{min-height:120px;background:var(--card);border:1px solid var(--line);border-radius:12px}
+@media(max-width:480px){
+  .chr{column-gap:7px}
+  .chr>.chapter-languages{padding-inline-start:56px}
+  .chapter-language{min-height:25px;padding:2px 8px;font-size:10px}
+}

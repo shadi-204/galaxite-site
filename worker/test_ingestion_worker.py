@@ -78,6 +78,91 @@ class FakeSupabase:
         self.uploads.append((bucket, path, mime, upsert))
 
 
+
+class AsuraWorkIdentityTests(unittest.TestCase):
+    def test_asura_exact_title_without_independent_evidence_is_held_for_owner_review(self):
+        class IdentityDB:
+            def __init__(self):
+                self.upserts = []
+                self.inserts = []
+                self.updates = []
+
+            def rows(self, table, query):
+                if table == "site_works":
+                    return [{
+                        "id": "canonical-work",
+                        "title": "Solo Leveling",
+                        "type": "مانهوا",
+                        "genres": [],
+                        "description": "",
+                    }]
+                if table in {"site_work_aliases", "site_work_source_links", "site_ingestion_jobs"}:
+                    return []
+                return []
+
+            def upsert(self, table, conflict, row):
+                self.upserts.append((table, conflict, row))
+                return row
+
+            def insert(self, table, row):
+                self.inserts.append((table, row))
+                return {"id": "created-id"}
+
+            def update(self, table, query, row):
+                self.updates.append((table, query, row))
+
+        db = IdentityDB()
+        source = {"id": "asura-source", "enabled": True, "authorization_status": "authorized"}
+        job = {"id": "discover-job", "payload": {"page": 1}}
+        listing = [{
+            "url": "https://asurascans.com/comics/solo-leveling",
+            "slug": "solo-leveling-7de80a82",
+            "title": "Solo Leveling",
+        }]
+        detail = {
+            "title": "Solo Leveling",
+            "type": "مانهوا",
+            "genres": [],
+            "description": "",
+            "cover_url": None,
+            "chapters": [],
+        }
+        with patch.object(ingestion_worker, "_request", return_value=(b"<html></html>", "text/html")), \
+             patch.object(ingestion_worker, "parse_listing", return_value=listing), \
+             patch.object(ingestion_worker, "parse_detail", return_value=detail), \
+             patch.dict("os.environ", {"ASURA_BROWSE_PAGES": "1"}):
+            ingestion_worker._discover_asura(db, source, job)
+
+        source_links = [row for table, _, row in db.upserts if table == "site_work_source_links"]
+        self.assertEqual(len(source_links), 1)
+        self.assertEqual(source_links[0]["link_status"], "pending_review")
+        self.assertEqual(source_links[0]["proposed_work_id"], "canonical-work")
+        self.assertFalse(any(table == "site_works" for table, _ in db.inserts))
+
+
+
+    def test_pending_suggestion_is_not_treated_as_a_trusted_match(self):
+        from work_matching import match_work_candidates
+
+        result = match_work_candidates(
+            {
+                "title": "The Runaway Countess Has Returned",
+                "type": "مانهوا",
+                "genres": ["أكشن", "خيال", "دراما", "رومانسي"],
+                "description": "سأتحرر من قفصي وأسقط مملكة زوجي.",
+            },
+            [{
+                "id": "candidate-work",
+                "title": "Am I The Only One Who Didn't Know The Villainess Was A Man?",
+                "type": "مانهوا",
+                "genres": ["أكشن", "خيال", "دراما", "رومانسي"],
+                "description": "أميرة تكتشف سرًا مخفيًا عن عائلتها.",
+            }],
+        )
+        self.assertEqual(result["decision"], "separate")
+        self.assertIsNone(result["candidate_work_id"])
+
+
 class ArabicSourceFetchTests(unittest.TestCase):
     def source(self, adapter):
         return {

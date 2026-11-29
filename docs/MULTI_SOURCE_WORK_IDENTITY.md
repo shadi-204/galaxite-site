@@ -20,10 +20,15 @@ No source is activated by this code change.
 
 ## Discovery and matching
 
-- Exact normalized titles can link to an existing Galaxite work.
+- A previously Owner-confirmed/curated alias can link to its canonical work.
+- An exact normalized title is only a candidate; it is held for Owner review
+  unless strong independent same-language metadata corroborates identity.
 - Fuzzy title similarity plus independent metadata evidence creates a
   `pending_review` source link. It does not merge the works.
-- Rejected and pending-review decisions are preserved on later catalog polls.
+- Asura, Team-X, and Azora use the same matching path; none may create a
+  second canonical work before checking the identity index.
+- Rejected decisions remain separate. Pending suggestions are re-evaluated when
+  source metadata is refreshed, so stale false positives can be cleared safely.
 - A source-only work is created as unpublished. A chapter is also unpublished.
 - Source metadata and chapter metadata may be imported without making the work
   visible to public readers.
@@ -54,8 +59,9 @@ blocked by the existing reader gateway.
 4. Enable one source at a time in the admin/source table.
 5. Run one bounded ingestion batch and inspect `site_ingestion_jobs`,
    `site_work_source_links`, and `site_chapter_source_links`.
-6. Confirm fuzzy matches in the Owner review screen; do not merge by cover art
-   or title similarity alone.
+6. Confirm exact-title and fuzzy matches in the Owner review screen. Automatically
+   imported Arabic/English display aliases are not trusted identity keys until
+   curated or approved; do not merge by cover art or title similarity alone.
 7. Publish one work and one public chapter manually, then verify the reader
    resolves the Arabic source without calling OCR.
 8. Verify a locked Azora chapter is skipped and an alternate public Team-X

@@ -61,9 +61,16 @@ Deno.serve(async (req: Request) => {
   if (req.headers.get("apikey") !== PUBLISHABLE_KEY) return json({ error: "Invalid project key." }, 401);
 
   try {
-    const { chapterId, metadataOnly = false } = await req.json();
+    const { chapterId, metadataOnly = false, sourceLinkId = "", originalOnly = false, contentLanguage = "" } = await req.json();
     if (typeof chapterId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(chapterId)) {
       return json({ error: "Invalid chapter ID." }, 400);
+    }
+    if (sourceLinkId && (typeof sourceLinkId !== "string" ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(sourceLinkId))) {
+      return json({ error: "Invalid source link ID." }, 400);
+    }
+    if (originalOnly === true && !["ar", "en"].includes(String(contentLanguage || ""))) {
+      return json({ error: "Invalid source language." }, 400);
     }
 
     const supabaseUrl = Deno.env.get("SUPABASE_URL");
@@ -99,8 +106,8 @@ Deno.serve(async (req: Request) => {
       .eq("chapter_id", chapterId);
     if (linksError) throw linksError;
 
-    const links: any[] = Array.isArray(sourceLinks) ? [...sourceLinks] : [];
-    if (!links.length && chapter.source_url) {
+    let links: any[] = Array.isArray(sourceLinks) ? [...sourceLinks] : [];
+    if (chapter.source_url && !links.some((link: any) => link.content_language === "en")) {
       links.push({
         id: null,
         source_id: null,
@@ -110,6 +117,17 @@ Deno.serve(async (req: Request) => {
         external_chapter_id: chapterId,
         legacy_asura: true,
       });
+    }
+
+    if (sourceLinkId) {
+      links = links.filter((link: any) => String(link.id || "") === sourceLinkId);
+      if (!links.length) return json({ error: "Chapter source variant not found." }, 404);
+      if (originalOnly === true && String(links[0].content_language || "") !== String(contentLanguage)) {
+        return json({ error: "Chapter source language does not match." }, 400);
+      }
+    } else if (originalOnly === true) {
+      links = links.filter((link: any) => String(link.content_language || "") === String(contentLanguage));
+      if (!links.length) return json({ error: "Chapter source language is unavailable." }, 404);
     }
 
     const sourceIds = [...new Set(links.map((link: any) => link.source_id).filter(Boolean))];
@@ -135,7 +153,7 @@ Deno.serve(async (req: Request) => {
 
     let cachedMatchesArabic = false;
     let cachedSourceAllowed = false;
-    if (existing?.length) {
+    if (originalOnly !== true && existing?.length) {
       const firstPage = existing[0];
       if (firstPage.image_url) {
         let cachedHost = "";
@@ -183,7 +201,7 @@ Deno.serve(async (req: Request) => {
       }
     }
 
-    if (existing?.length && (cachedMatchesArabic || (!activeArabicLinks.length && cachedSourceAllowed))) {
+    if (originalOnly !== true && existing?.length && (cachedMatchesArabic || (!activeArabicLinks.length && cachedSourceAllowed))) {
       if (metadataOnly === true) {
         const pageNumbers = existing
           .map((page) => Number(page.page_number))
@@ -201,11 +219,12 @@ Deno.serve(async (req: Request) => {
       if (urls.length) return json({ urls, cached: true });
     }
 
-    const { data: claimed, error: claimError } = await db.rpc("claim_site_chapter_refresh", { p_chapter_id: chapterId });
-    if (claimError) throw claimError;
-    if (!claimed) return json({ pending: true, message: "Chapter image refresh is already in progress." }, 202);
-
-    links.sort((a: any, b: any) => (a.content_language === "ar" ? 0 : 1) - (b.content_language === "ar" ? 0 : 1));
+    if (originalOnly !== true) {
+      const { data: claimed, error: claimError } = await db.rpc("claim_site_chapter_refresh", { p_chapter_id: chapterId });
+      if (claimError) throw claimError;
+      if (!claimed) return json({ pending: true, message: "Chapter image refresh is already in progress." }, 202);
+      links.sort((a: any, b: any) => (a.content_language === "ar" ? 0 : 1) - (b.content_language === "ar" ? 0 : 1));
+    }
 
     const adapterConfig: Record<string, { host: string; chapterPath: RegExp }> = {
       asura_scans: { host: "asurascans.com", chapterPath: /^\/comics\/[^/]+\/chapter\/\d+(?:\.\d+)?\/?$/i },
@@ -295,6 +314,13 @@ Deno.serve(async (req: Request) => {
         if (error) throw error;
       }
       if (!urls.length) continue;
+      // Language-specific reader requests return source URLs directly and never
+      // overwrite the shared chapter-page cache used by legacy readers.
+      if (originalOnly === true) {
+        return metadataOnly === true
+          ? json({ pageNumbers: urls.map((_, index) => index + 1), sourceLanguage: contentLanguage })
+          : json({ urls, sourceLanguage: contentLanguage });
+      }
 
       const { error: stalePageError } = await db.from("site_chapter_pages")
         .delete()

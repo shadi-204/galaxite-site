@@ -6,6 +6,11 @@ on:
       - backup/pre-galaxite-overhaul-2026-11-28
       - galaxite-preview
       - feature/temporary-ocr-reader
+      - feature/original-language-reader
+      - feature/prevent-cross-source-work-duplicates
+  pull_request:
+    branches:
+      - galaxite-preview
   workflow_dispatch:
 
 permissions:
