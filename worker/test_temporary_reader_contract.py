@@ -35,16 +35,15 @@ class TemporaryReaderContractTests(unittest.TestCase):
         self.assertIn('/storage/v1/object/authenticated/galaxite-chapters/', gateway)
         self.assertNotIn('storage/v1/object/public/', gateway)
 
-    def test_reader_has_safe_original_fallback_and_cleans_blob_urls(self):
+    def test_reader_displays_original_pages_without_invoking_ocr(self):
         reader = self.read("temporary-reader.js")
-        self.assertIn("URL.createObjectURL(blob)", reader)
-        self.assertIn("URL.revokeObjectURL(url)", reader)
-        self.assertIn("blobUrls.clear()", reader)
-        self.assertIn("controller.abort()", reader)
+        catalog = self.read("catalog.js")
+        self.assertIn("getSourceChapterPages(chapterId, sourceLinkId, language)", reader)
         self.assertIn("isAllowedOriginalImageUrl", reader)
-        self.assertIn("translationError?.status !== 503", reader)
-        self.assertIn("النسخة الأصلية مؤقتًا", reader)
-        self.assertIn("140000", reader)
+        self.assertIn("الصورة الأصلية", reader)
+        self.assertIn("originalOnly: true", catalog)
+        self.assertNotIn("getTranslatedChapterPage(", reader)
+        self.assertNotIn("translate-chapter-page", reader)
 
     def test_gateway_uses_persistent_r2_cache_with_integrity_checks(self):
         gateway = self.read("supabase/functions/translate-chapter-page/index.ts")
@@ -103,10 +102,10 @@ class TemporaryReaderContractTests(unittest.TestCase):
     def test_reader_preserves_original_chapter_fallback_when_translation_is_unavailable(self):
         catalog = self.read("catalog.js")
         reader = self.read("temporary-reader.js")
-        self.assertIn("getChapterPages, getChapterPageNumbers, getTranslatedChapterPage", catalog)
-        self.assertIn("translationError?.status !== 503", reader)
+        self.assertIn("getChapterPages, getSourceChapterPages", catalog)
+        self.assertIn("getSourceChapterPages(chapterId, sourceLinkId, language)", reader)
         self.assertIn("isAllowedOriginalImageUrl", reader)
-        self.assertIn("النسخة الأصلية مؤقتًا", reader)
+        self.assertIn("originalOnly: true", catalog)
 
     def test_azora_sitemap_is_batched_without_query_pagination(self):
         adapter = self.read("worker/arabic_source_adapters.py")
