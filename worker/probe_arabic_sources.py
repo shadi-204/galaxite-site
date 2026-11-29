@@ -68,7 +68,7 @@ def probe(adapter: str, base_url: str) -> None:
         from urllib.parse import urljoin, urlparse
         first_page_ids = {item["external_id"] for item in works}
         for candidate_path in (
-            "/series", "/series?page=1", "/series?page=2",
+            "/", "/series", "/series?page=1", "/series?page=2",
             "/series/page/2", "/page/2", "/?page=3", "/?page=10",
             "/?page=49", "/sitemap.xml", "/sitemap_index.xml",
             "/wp-sitemap.xml",
