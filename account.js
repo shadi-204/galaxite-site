@@ -237,7 +237,7 @@ function refreshHead() {
   const slot = $("#acct"); if (!slot) return;
   const u = me();
   slot.innerHTML = u
-    ? `<a class="coinchip" href="#/store" aria-label="المتجر. رصيدك ${u.coins} عملة">${coin}<b>${u.coins}</b></a><a class="avchip" href="#/profile" aria-label="الملف الشخصي">${avatar(u)}</a>`
+    ? `<a class="coinchip" href="#/store" aria-label="المتجر. رصيدك ${u.coins} عملة">${coin}<b>${u.coins}</b></a>${u.role === "owner" ? '<a class="gx-dashboard-entry" href="#/admin" aria-label="لوحة تحكم المالك" title="لوحة تحكم المالك">⌘</a>' : ""}<a class="avchip" href="#/profile" aria-label="الملف الشخصي">${avatar(u)}</a>`
     : `<a class="btn ghost" href="#/store" aria-label="المتجر">${I.store}</a><a class="btn solid" href="#/login">دخول</a>`;
   document.querySelectorAll("#bnav a[data-r='profile'] span").forEach((s) => (s.textContent = u ? "حسابي" : "دخول"));
   document.querySelectorAll("#bnav a[data-r='profile']").forEach((a) => (a.href = u ? "#/profile" : "#/login"));
