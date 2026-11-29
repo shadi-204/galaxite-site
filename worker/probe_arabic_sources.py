@@ -22,7 +22,9 @@ SOURCES = {
 
 def probe(adapter: str, base_url: str) -> None:
     config = SOURCE_CONFIG[adapter]
-    listing_url = base_url.rstrip("/") + config["listing_path"] + "?page=1"
+    listing_url = base_url.rstrip("/") + config["listing_path"]
+    if config.get("pagination") != "sitemap_chunks":
+        listing_url += "?page=1"
     html, _ = _request(listing_url, {"Accept": "text/html"}, max_bytes=5 * 1024 * 1024)
     works = parse_arabic_listing(html.decode("utf-8", "replace"), listing_url, adapter)
     print(f"{adapter}: page 1 -> {len(works)} series")
@@ -156,26 +158,30 @@ def probe(adapter: str, base_url: str) -> None:
                     print("    sitemap series URLs:", len(sitemap_urls))
             except Exception as exc:
                 print("  Azora diagnostic " + candidate_path + " failed: " + str(exc))
-    page_two_url = base_url.rstrip("/") + config["listing_path"] + "?page=2"
-    try:
-        page_two_html, _ = _request(page_two_url, {"Accept": "text/html"}, max_bytes=5 * 1024 * 1024)
-        page_two = parse_arabic_listing(
-            page_two_html.decode("utf-8", "replace"), page_two_url, adapter
-        )
-        first_ids = {item["external_id"] for item in works}
-        next_ids = {item["external_id"] for item in page_two}
+    if config.get("pagination") == "sitemap_chunks":
         print(
-            f"  page 2 -> {len(page_two)} series; "
-            f"distinct from page 1: {bool(next_ids - first_ids)}"
+            f"  Azora catalogue uses {len(works)} sitemap entries in "
+            f"{(len(works) + int(config.get('batch_size', 20)) - 1) // int(config.get('batch_size', 20))} bounded batches."
         )
-        if adapter == "teamx_html" and not (next_ids - first_ids):
-            raise RuntimeError("Team-X page 2 did not return a distinct catalogue page.")
-        if adapter == "azora" and not (next_ids - first_ids):
-            print("  WARNING: Azora page 2 pagination needs a browser/API-specific adapter.")
-    except Exception as exc:
-        if adapter == "teamx_html":
-            raise
-        print(f"  WARNING: Azora page 2 could not be verified: {exc}")
+    else:
+        page_two_url = base_url.rstrip("/") + config["listing_path"] + "?page=2"
+        try:
+            page_two_html, _ = _request(page_two_url, {"Accept": "text/html"}, max_bytes=5 * 1024 * 1024)
+            page_two = parse_arabic_listing(
+                page_two_html.decode("utf-8", "replace"), page_two_url, adapter
+            )
+            first_ids = {item["external_id"] for item in works}
+            next_ids = {item["external_id"] for item in page_two}
+            print(
+                f"  page 2 -> {len(page_two)} series; "
+                f"distinct from page 1: {bool(next_ids - first_ids)}"
+            )
+            if adapter == "teamx_html" and not (next_ids - first_ids):
+                raise RuntimeError("Team-X page 2 did not return a distinct catalogue page.")
+        except Exception as exc:
+            if adapter == "teamx_html":
+                raise
+            print(f"  WARNING: Azora page 2 could not be verified: {exc}")
 
 
 if __name__ == "__main__":
