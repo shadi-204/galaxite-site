@@ -108,6 +108,14 @@ class TemporaryReaderContractTests(unittest.TestCase):
         self.assertIn("isAllowedOriginalImageUrl", reader)
         self.assertIn("النسخة الأصلية مؤقتًا", reader)
 
+    def test_azora_sitemap_is_batched_without_query_pagination(self):
+        adapter = self.read("worker/arabic_source_adapters.py")
+        worker = self.read("worker/ingestion_worker.py")
+        self.assertIn('"pagination": "sitemap_chunks"', adapter)
+        self.assertIn('"batch_size": 20', adapter)
+        self.assertIn('sitemap_total_pages', worker)
+        self.assertIn('if config.get("pagination") == "sitemap_chunks"', worker)
+
     def test_admin_has_owner_only_source_controls_and_match_review(self):
         admin = self.read("admin.js")
         self.assertIn("const workerReady = true", admin)
