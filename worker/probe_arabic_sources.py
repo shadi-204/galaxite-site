@@ -5,6 +5,9 @@ fetches public catalogue/detail HTML and inspects already-visible page images.
 """
 from __future__ import annotations
 
+from urllib.parse import urlparse
+from urllib.request import Request, urlopen
+
 from arabic_source_adapters import (
     SOURCE_CONFIG,
     parse_arabic_chapter,
@@ -61,22 +64,28 @@ def probe(adapter: str, base_url: str) -> None:
                 public_chapter_found = True
                 if result.get("page_urls"):
                     try:
-                        image_bytes, image_type = _request(
+                        request = Request(
                             result["page_urls"][0],
-                            {
+                            headers={
                                 "Accept": "image/avif,image/webp,image/png,image/jpeg",
                                 "Referer": chapter["url"],
+                                "User-Agent": "Mozilla/5.0 (compatible; GalaxiteProbe/1.0)",
                             },
-                            max_bytes=3 * 1024 * 1024,
                         )
-                        if not image_type.lower().startswith("image/") or not image_bytes:
+                        with urlopen(request, timeout=20) as response:
+                            image_bytes = response.read(3 * 1024 * 1024 + 1)
+                            image_type = response.headers.get_content_type()
+                            final_host = urlparse(response.geturl()).hostname or ""
+                        if not image_type.startswith("image/") or not image_bytes:
                             raise RuntimeError("sample image response was not an image")
                         print(
                             "      first image fetch: "
                             + image_type
                             + " ("
                             + str(len(image_bytes))
-                            + " bytes)"
+                            + " bytes, final host "
+                            + final_host
+                            + ")"
                         )
                     except Exception as exc:
                         print("      WARNING: sample image fetch failed: " + str(exc))
