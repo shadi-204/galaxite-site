@@ -205,7 +205,6 @@ def _discover_asura(supabase: Supabase, source: dict[str, Any], job: dict[str, A
             "rating": 0,
             "status": detail.get("status") or "مستمر",
             "sort_order": 0,
-            "is_published": True,
         }
         source_dates = [
             chapter.get("source_published_at")
@@ -218,7 +217,35 @@ def _discover_asura(supabase: Supabase, source: dict[str, Any], job: dict[str, A
             work_id = existing[0]["id"]
             supabase.update("site_works", "id=eq." + work_id, fields)
         else:
+            fields["is_published"] = False
             work_id = supabase.insert("site_works", fields)["id"]
+
+        # Track Asura as one source for this Galaxite work; do not merge works
+        # based on cover art or translated titles.
+        supabase.upsert("site_work_source_links", "source_id,external_work_id", {
+            "source_id": source["id"],
+            "external_work_id": entry["slug"],
+            "work_id": work_id,
+            "source_url": entry["url"],
+            "source_title": title[:300],
+            "source_metadata": {
+                "adapter": "asura_scans",
+                "cover_url": detail.get("cover_url"),
+                "genres": detail.get("genres", []),
+            },
+            "link_status": "confirmed",
+            "match_confidence": 1,
+            "match_evidence": {"source_identity": "asura_external_id"},
+        })
+        normalized_alias = normalize_title(title)
+        if normalized_alias:
+            supabase.upsert("site_work_aliases", "work_id,source_id,normalized_alias", {
+                "work_id": work_id,
+                "source_id": source["id"],
+                "alias": title[:300],
+                "normalized_alias": normalized_alias,
+                "alias_kind": "english",
+            })
 
         # Upsert every chapter's public metadata in small batches. This keeps
         # the work page complete without fetching or storing chapter images.
@@ -229,7 +256,6 @@ def _discover_asura(supabase: Supabase, source: dict[str, Any], job: dict[str, A
                 "chapter_number": chapter["number"],
                 "title": (chapter.get("title") or "")[:300] or None,
                 "source_url": chapter.get("url"),
-                "is_published": True,
             }
             # Keep the raw source title for compatibility, while storing a clean
             # display label and Asura's own release date in separate columns.
@@ -264,6 +290,16 @@ def _discover_asura(supabase: Supabase, source: dict[str, Any], job: dict[str, A
             if not found:
                 continue
             chapter_id = found[0]["id"]
+            supabase.upsert("site_chapter_source_links", "chapter_id,source_id", {
+                "chapter_id": chapter_id,
+                "source_id": source["id"],
+                "external_chapter_id": f"{entry['slug']}:{chapter['number']}",
+                "source_url": chapter["url"],
+                "content_language": "en",
+                "access_status": "unknown",
+                "source_chapter_number": chapter["number"],
+                "source_metadata": {"adapter": "asura_scans"},
+            })
             prior = supabase.rows(
                 "site_ingestion_jobs",
                 f"select=id&external_chapter_id=eq.{chapter_id}"
@@ -318,18 +354,41 @@ def _fetch_asura_chapter(supabase: Supabase, source: dict[str, Any], job: dict[s
         raise WorkerError("Chapter page must be on the configured Asura host.")
     raw, _ = _request(chapter_url, {"Accept": "text/html"}, max_bytes=8 * 1024 * 1024)
     page_urls = parse_chapter(raw.decode("utf-8", "replace"), chapter_url)
-    if not page_urls:
-        raise WorkerError("No public chapter image links were found; chapter may require access or page markup may have changed.")
     chapter_id = job.get("external_chapter_id")
     if not chapter_id:
         raise WorkerError("Chapter job is missing its chapter ID.")
+    source_link = supabase.rows(
+        "site_chapter_source_links",
+        "select=id&chapter_id=eq." + str(chapter_id)
+        + "&source_id=eq." + str(source["id"]) + "&limit=1",
+    )
+    if not page_urls:
+        if source_link:
+            supabase.update(
+                "site_chapter_source_links", "id=eq." + str(source_link[0]["id"]),
+                {"access_status": "unavailable", "last_verified_at": datetime.now(timezone.utc).isoformat()},
+            )
+        _mark_job_completed(supabase, job["id"])
+        LOG.info("Asura chapter %s has no publicly visible page images; skipped.", chapter_id)
+        return
+    if source_link:
+        supabase.update(
+            "site_chapter_source_links", "id=eq." + str(source_link[0]["id"]),
+            {
+                "access_status": "public",
+                "content_language": "en",
+                "source_metadata": {"adapter": "asura_scans", "page_count": len(page_urls)},
+                "last_verified_at": datetime.now(timezone.utc).isoformat(),
+            },
+        )
     # Replace only URL metadata. No image bytes are requested.
     supabase.request("DELETE", f"/rest/v1/site_chapter_pages?chapter_id=eq.{chapter_id}")
     for index, image_url in enumerate(page_urls, 1):
         supabase.insert("site_chapter_pages", {
             "chapter_id": chapter_id, "page_number": index, "image_url": image_url
         })
-    supabase.update("site_chapters", "id=eq." + chapter_id, {"is_published": True})
+    # Page availability does not itself approve publication. The Owner must
+    # review the source mapping and publish the chapter from the dashboard.
     supabase.update("site_ingestion_jobs", "id=eq." + job["id"], {
         "status": "completed", "completed_at": datetime.now(timezone.utc).isoformat(),
         "last_error": None, "locked_at": None, "locked_by": None,
@@ -351,7 +410,7 @@ def _source_page_url(source: dict[str, Any], page: int) -> str:
 
 
 def _mark_job_completed(supabase: Supabase, job_id: str) -> None:
-    supabase.update(supabase, "site_ingestion_jobs", "id=eq." + job_id, {
+    supabase.update("site_ingestion_jobs", "id=eq." + job_id, {
         "status": "completed",
         "completed_at": datetime.now(timezone.utc).isoformat(),
         "last_error": None,
