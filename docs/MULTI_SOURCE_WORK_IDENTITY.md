@@ -27,7 +27,8 @@ No source is activated by this code change.
   `pending_review` source link. It does not merge the works.
 - Asura, Team-X, and Azora use the same matching path; none may create a
   second canonical work before checking the identity index.
-- Rejected and pending-review decisions are preserved on later catalog polls.
+- Rejected decisions remain separate. Pending suggestions are re-evaluated when
+  source metadata is refreshed, so stale false positives can be cleared safely.
 - A source-only work is created as unpublished. A chapter is also unpublished.
 - Source metadata and chapter metadata may be imported without making the work
   visible to public readers.

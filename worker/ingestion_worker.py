@@ -246,9 +246,8 @@ def _discover_asura(supabase: Supabase, source: dict[str, Any], job: dict[str, A
             + __import__("urllib.parse", fromlist=["quote"]).quote(external_work_id, safe="")
             + "&limit=1",
         )
-        if prior_link and prior_link[0].get("link_status") == "pending_review":
-            # Do not import chapter rows until the Owner resolves this identity.
-            continue
+        # Pending suggestions are re-evaluated against current metadata below.
+        # A stale false-positive proposal must not block a genuinely new work forever.
         force_new_work = bool(prior_link and prior_link[0].get("link_status") == "rejected")
 
         detail_raw, _ = _request(
@@ -596,10 +595,8 @@ def _discover_arabic_source(
             + __import__("urllib.parse", fromlist=["quote"]).quote(external_work_id, safe="")
             + "&limit=1",
         )
-        if prior_link and prior_link[0].get("link_status") == "pending_review":
-            # Never import chapters before the Owner resolves an ambiguous
-            # cross-source work identity.
-            continue
+        # Pending suggestions are re-evaluated after refreshing source metadata.
+        # This lets stronger matching rules clear stale false-positive proposals.
         if (
             prior_link and prior_link[0].get("link_status") == "confirmed"
             and page > 1 and not refresh_existing

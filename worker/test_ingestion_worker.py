@@ -140,6 +140,29 @@ class AsuraWorkIdentityTests(unittest.TestCase):
         self.assertFalse(any(table == "site_works" for table, _ in db.inserts))
 
 
+
+    def test_pending_suggestion_is_not_treated_as_a_trusted_match(self):
+        from work_matching import match_work_candidates
+
+        result = match_work_candidates(
+            {
+                "title": "The Runaway Countess Has Returned",
+                "type": "مانهوا",
+                "genres": ["أكشن", "خيال", "دراما", "رومانسي"],
+                "description": "سأتحرر من قفصي وأسقط مملكة زوجي.",
+            },
+            [{
+                "id": "candidate-work",
+                "title": "Am I The Only One Who Didn't Know The Villainess Was A Man?",
+                "type": "مانهوا",
+                "genres": ["أكشن", "خيال", "دراما", "رومانسي"],
+                "description": "أميرة تكتشف سرًا مخفيًا عن عائلتها.",
+            }],
+        )
+        self.assertEqual(result["decision"], "separate")
+        self.assertIsNone(result["candidate_work_id"])
+
+
 class ArabicSourceFetchTests(unittest.TestCase):
     def source(self, adapter):
         return {

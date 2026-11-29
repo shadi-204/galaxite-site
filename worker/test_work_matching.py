@@ -51,6 +51,21 @@ class WorkMatchingTests(unittest.TestCase):
         )
         self.assertEqual(result["decision"], "review")
 
+    def test_shared_genres_alone_do_not_create_a_review_candidate(self):
+        result = compare_work(
+            {
+                "title": "The Runaway Countess Has Returned",
+                "genres": ["Action", "Fantasy", "Drama", "Romance"],
+                "description": "A countess escapes a cruel husband and seeks revenge.",
+            },
+            {
+                "title": "Am I The Only One Who Didn't Know The Villainess Was A Man?",
+                "genres": ["Action", "Fantasy", "Drama", "Romance"],
+                "description": "A princess discovers a hidden secret about her family.",
+            },
+        )
+        self.assertEqual(result["decision"], "separate")
+
     def test_multiple_exact_candidates_are_held_for_owner_review(self):
         result = match_work_candidates(
             {"title": "Solo Leveling"},

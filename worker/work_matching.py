@@ -138,7 +138,8 @@ def compare_work(
         independent = (
             (cover_score is not None and cover_score >= 0.82)
             or (description_score is not None and description_score >= 0.55)
-            or genres_score >= 0.60
+            # Broad genres are not a reliable match signal by themselves.
+            or (title_score >= 0.75 and genres_score >= 0.60)
         )
         decision = "review" if title_score >= 0.35 and independent else "separate"
 
