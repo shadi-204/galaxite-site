@@ -115,6 +115,14 @@ class TemporaryReaderContractTests(unittest.TestCase):
         self.assertIn("pendingMatchesHtml", admin)
         self.assertIn("إدارة المصادر متاحة للمالك فقط", admin)
 
+    def test_arabic_source_overrides_stale_cached_asura_pages(self):
+        refresh = self.read("supabase/functions/refresh-chapter-images/index.ts")
+        self.assertIn("activeArabicLinks", refresh)
+        self.assertIn("cachedMatchesArabic", refresh)
+        self.assertIn("cachedSourceAllowed", refresh)
+        self.assertIn('cachedHost === "cdn.olympustaff.com"', refresh)
+        self.assertIn('cachedHost === "storage.azorafly.com"', refresh)
+
     def test_paid_arabic_chapters_are_not_unlocked_or_fetched(self):
         adapters = self.read("worker/arabic_source_adapters.py")
         refresh = self.read("supabase/functions/refresh-chapter-images/index.ts")
