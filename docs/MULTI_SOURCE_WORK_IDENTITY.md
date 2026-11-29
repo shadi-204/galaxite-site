@@ -1,48 +1,70 @@
-# Multi-source work identity (phase 1)
+# Multi-source work identity and Arabic source routing
 
-## Scope
-This phase prepares the data model and conservative matching engine for Asura,
-Team-X, and future authorized sources. It does not enable live ingestion, publish
-works, change reader routing, or deploy database migrations.
+## Current implementation
 
-## Source identity
-A Galaxite work has one stable internal ID. Each external source gets a separate
-row in `site_work_source_links` containing its own external ID, URL, title,
-metadata, and review state. Every source title is retained verbatim as an alias
-in `site_work_aliases`; Galaxite never overwrites a source's title with another
-source's title.
+A Galaxite work has one stable internal ID. Each external catalogue gets a
+separate `site_work_source_links` row with its own external ID, URL, title,
+metadata, and review state. Source titles are retained as aliases; the worker
+does not replace one source's title with another source's title.
 
-A chapter can have multiple source records in `site_chapter_source_links`.
-The record explicitly stores language and access state (`public`, `locked`,
-`unavailable`, or `unknown`). This is required to keep an Arabic Team-X
-chapter separate from an English Asura chapter. A locked source is never
-unlocked or fetched by bypassing its access controls.
+Each chapter can have multiple `site_chapter_source_links` rows. These record
+the source URL, source-specific chapter ID, language, access status, and last
+verification time. Supported adapters on this branch:
 
-## Matching safety
-- Normalize punctuation, whitespace, Unicode variants, and Arabic diacritics.
-- Never translate a title and treat the translation as proof of identity.
-- Exact normalized titles and previously confirmed source aliases can be linked.
-- Fuzzy names, genres, same-language descriptions, and perceptual cover hashes
-  can produce a review candidate, never an automatic merge.
-- Arabic descriptions are not compared lexically against English descriptions.
-- Missing authors/creators are not treated as negative evidence.
-- A changed or AI-enhanced cover is only a supporting signal. It is not proof.
-- If evidence is weak, retain a separate work and request manual review.
+- `asura_scans`: English source pages on Asura's configured public image CDN.
+- `teamx_html`: Arabic catalogue and public reader pages from Team-X.
+- `azora`: Arabic catalogue and public reader pages from Azora.
 
-## Team-X adapter boundary
-The Team-X site currently exposes a public series catalogue and series pages.
-The first adapter pass must only read public pages and chapter metadata. It must
-not authenticate, purchase, bypass VIP/paid chapters, or assume that a listed
-chapter is readable. Each chapter must be verified as public before its page
-images can be considered. Locked/unknown chapters remain unavailable to the
-Arabic reader source selector; an English source can still be used for the
-temporary AI route when that English source is independently authorized and
-public.
+The source rows are deliberately created disabled and pending authorization.
+No source is activated by this code change.
 
-## Rollout
-1. Apply the migration in a test database and verify RLS.
-2. Implement and test the Team-X HTML parser against saved public-page fixtures.
-3. Import Team-X catalogue entries as unpublished candidates.
-4. Review source-to-work matches before linking or publishing.
-5. Add reader source priority only after chapter-source mapping and access checks
-   are tested end-to-end.
+## Discovery and matching
+
+- Exact normalized titles can link to an existing Galaxite work.
+- Fuzzy title similarity plus independent metadata evidence creates a
+  `pending_review` source link. It does not merge the works.
+- Rejected and pending-review decisions are preserved on later catalog polls.
+- A source-only work is created as unpublished. A chapter is also unpublished.
+- Source metadata and chapter metadata may be imported without making the work
+  visible to public readers.
+- Every discovered chapter gets a source-link row; only a bounded number of
+  newest chapters per work are pre-fetched by default.
+
+## Public chapter access
+
+The Team-X and Azora adapters parse only visible public image elements from
+their chapter pages. Image hosts are allowlisted per adapter. If no public page
+images are visible, the chapter source is marked `locked` or `unavailable`.
+The worker does not log in, buy chapters, reuse cookies, or bypass paywalls.
+
+For an already published Galaxite chapter, the reader gateway checks the
+chapter's source links and the source's `enabled` and `authorization_status`
+fields. It prefers an available Arabic source when no page cache exists. The
+`translate-chapter-page` gateway serves verified Arabic Team-X/Azora image
+bytes directly, without consuming OCR/translation resources. English Asura
+pages continue through the temporary OCR route. Premium chapters remain
+blocked by the existing reader gateway.
+
+## Rollout and checks
+
+1. Apply the source identity migrations to the test database.
+2. Verify the registered Team-X and Azora base URLs and adapter keys.
+3. Keep sources disabled until the operator confirms written permission and
+   verifies the source configuration.
+4. Enable one source at a time in the admin/source table.
+5. Run one bounded ingestion batch and inspect `site_ingestion_jobs`,
+   `site_work_source_links`, and `site_chapter_source_links`.
+6. Confirm fuzzy matches in the Owner review screen; do not merge by cover art
+   or title similarity alone.
+7. Publish one work and one public chapter manually, then verify the reader
+   resolves the Arabic source without calling OCR.
+8. Verify a locked Azora chapter is skipped and an alternate public Team-X
+   source is selected when one exists.
+
+## Remaining validation
+
+The parsers and worker paths have unit tests, but a live Supabase integration
+run and real browser read-through are still required. Azora's pagination
+behavior and any dynamic/lazy-loaded chapter markup must be verified against
+the live source before enabling a full catalogue backfill. No chapter or work
+should be auto-published based solely on discovery.
