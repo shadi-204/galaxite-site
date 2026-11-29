@@ -1,6 +1,6 @@
 """Public Arabic catalogue adapters for Team-X and Azora.
 
-Only public listing/detail pages and visibly available reader images are parsed.
+        "series_path": re.compile(r"^/series/([a-z0-9-]+)$", re.I),
 No login, cookies, paid-chapter unlock, or access-control bypass is implemented.
 """
 from __future__ import annotations
@@ -322,12 +322,12 @@ def parse_arabic_chapter(html: str, page_url: str, adapter_key: str) -> dict:
     if adapter_key == "teamx_html":
         chapter_number = re.escape(chapter_match.group(2))
         image_path_pattern = re.compile(
-            rf"^/uploads/manga_[a-z0-9_-]+/{chapter_number}/[^/]+\\.(?:avif|webp|png|jpe?g)$",
+            rf"^/uploads/manga_[a-z0-9_-]+/{chapter_number}/[^/]+\.(?:avif|webp|png|jpe?g)$",
             re.I,
         )
     else:
         image_path_pattern = re.compile(
-            rf"^/upload/series/{re.escape(source_slug)}/[^/]+/page-\\d+[^/]*\\.(?:avif|webp|png|jpe?g)$",
+            rf"^/upload/series/{re.escape(source_slug)}/[^/]+/page-\d+[^/]*\.(?:avif|webp|png|jpe?g)$",
             re.I,
         )
 
