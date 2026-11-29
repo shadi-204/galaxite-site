@@ -21,7 +21,7 @@ class LocalizationError(RuntimeError):
 def detect_source_language(text: str) -> str:
     """Return 'ko' for Hangul-containing text; otherwise use English ('en')."""
     value = str(text or "")
-    if re.search(r"[\\uac00-\\ud7a3\\u1100-\\u11ff\\u3130-\\u318f]", value):
+    if re.search(r"[\uac00-\ud7a3\u1100-\u11ff\u3130-\u318f]", value):
         return "ko"
     return "en"
 
@@ -36,7 +36,6 @@ class ArgosOfflineTranslator:
             raise TranslationConfigurationError(
                 "argostranslate is not installed in the private worker."
             ) from exc
-        self._translate = translate
         self._languages = {
             language.code: language
             for language in translate.get_installed_languages()
@@ -44,12 +43,13 @@ class ArgosOfflineTranslator:
 
     def _pair(self, source: str, target: str):
         language = self._languages.get(source)
-        if language is None:
+        destination = self._languages.get(target)
+        if language is None or destination is None:
             raise TranslationConfigurationError(
-                f"Required offline language '{source}' is not installed."
+                f"Required offline language pair {source}→{target} is not installed."
             )
         try:
-            pair = language.get_translation(self._languages[target])
+            pair = language.get_translation(destination)
         except (KeyError, AttributeError) as exc:
             raise TranslationConfigurationError(
                 f"Required offline translation pair {source}→{target} is not installed."
@@ -75,7 +75,7 @@ class ArgosOfflineTranslator:
             result = self._pair("en", "ar").translate(value).strip()
         else:
             raise LocalizationError(f"Unsupported OCR source language: {source}")
-        if not result or not re.search(r"[\\u0600-\\u06ff]", result):
+        if not result or not re.search(r"[\u0600-\u06ff]", result):
             raise LocalizationError("Translation did not produce readable Arabic text.")
         return result
 
@@ -120,7 +120,7 @@ def translate_ocr_regions(
                 f"Arabic translation failed for OCR region {index}."
             ) from exc
         arabic = str(arabic or "").strip()
-        if not arabic or not re.search(r"[\\u0600-\\u06ff]", arabic):
+        if not arabic or not re.search(r"[\u0600-\u06ff]", arabic):
             raise LocalizationError(f"OCR region {index} did not produce Arabic text.")
 
         item = dict(region)
