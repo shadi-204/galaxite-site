@@ -6,6 +6,7 @@ on:
       - backup/pre-galaxite-overhaul-2026-11-28
       - galaxite-preview
       - feature/temporary-ocr-reader
+      - feature/original-language-reader
   workflow_dispatch:
 
 permissions:
