@@ -107,7 +107,7 @@ Deno.serve(async (req: Request) => {
     if (linksError) throw linksError;
 
     let links: any[] = Array.isArray(sourceLinks) ? [...sourceLinks] : [];
-    if (!links.length && chapter.source_url) {
+    if (chapter.source_url && !links.some((link: any) => link.content_language === "en")) {
       links.push({
         id: null,
         source_id: null,
