@@ -63,8 +63,8 @@ class ArabicSourceAdapterTests(unittest.TestCase):
         result = parse_arabic_chapter(
             """
             <p>الفصل 36</p>
-            <img alt="Page 1" src="https://storage.azorafly.com/chapter-36/001.webp">
-            <img alt="Page 2" src="https://storage.azorafly.com/chapter-36/002.webp">
+            <img alt="Page 1" src="https://storage.azorafly.com/upload/series/work/test-id/page-0001_01.jpg">
+            <img alt="Page 2" src="https://storage.azorafly.com/upload/series/work/test-id/page-0002_02.jpg">
             """,
             "https://azorafly.com/series/work/chapter-36",
             "azora",
@@ -77,15 +77,15 @@ class ArabicSourceAdapterTests(unittest.TestCase):
         result = parse_arabic_chapter(
             """
             <img alt="site logo" src="https://cdn.olympustaff.com/logo.webp">
-            <img alt="image of episode" src="https://cdn.olympustaff.com/episode/001.webp">
-            <img alt="image of episode" src="https://cdn.olympustaff.com/episode/002.webp">
+            <img alt="image of episode" src="https://cdn.olympustaff.com/uploads/manga_abc/3862/001.webp">
+            <img alt="image of episode" src="https://cdn.olympustaff.com/uploads/manga_abc/3862/002.webp">
             """,
             "https://olympustaff.com/series/martial-peak/3862",
             "teamx_html",
         )
         self.assertEqual(result["access_status"], "public")
         self.assertEqual(result["page_count"], 2)
-        self.assertTrue(all("episode/" in url for url in result["page_urls"]))
+        self.assertTrue(all("/uploads/manga_abc/3862/" in url for url in result["page_urls"]))
 
     def test_teamx_real_uploaded_chapter_images_do_not_require_alt_or_class(self):
         result = parse_arabic_chapter(
@@ -192,7 +192,7 @@ class ArabicSourceAdapterTests(unittest.TestCase):
         result = parse_arabic_chapter(
             """
             <p>الفصل 36 غير مدفوع</p>
-            <img alt="page 1" src="https://storage.azorafly.com/chapters/sample/page-1.webp">
+            <img alt="page 1" src="https://storage.azorafly.com/upload/series/sample-work/test-id/page-0001_01.jpg">
             """,
             "https://azorafly.com/series/sample-work/chapter-36",
             "azora",
@@ -204,7 +204,7 @@ class ArabicSourceAdapterTests(unittest.TestCase):
         result = parse_arabic_chapter(
             """
             <p>الفصل 79 مدفوع</p>
-            <img alt="Sample Work Page 1" src="https://storage.azorafly.com/chapter-79/001.webp">
+            <img alt="Sample Work Page 1" src="https://storage.azorafly.com/upload/series/sample-work/test-id/page-0001_01.jpg">
             <img alt="Sample Work Page 2" src="https://storage.azorafly.com/chapter-79/002.webp">
             """,
             "https://azorafly.com/series/sample-work/chapter-79",
