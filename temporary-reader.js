@@ -180,7 +180,8 @@
             const originalUrls = await catalog.getChapterPages(
               work.id || "",
               chapterNum,
-              chapterId
+              chapterId,
+              true
             );
             const originalUrl = Array.isArray(originalUrls) ? originalUrls[pageNumber - 1] : "";
             if (!isAllowedOriginalImageUrl(originalUrl)) throw translationError;
