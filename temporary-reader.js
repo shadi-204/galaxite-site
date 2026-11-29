@@ -200,8 +200,10 @@
           });
 
           if (disposed || !element.isConnected) {
-            URL.revokeObjectURL(objectUrl);
-            blobUrls.delete(objectUrl);
+            if (objectUrl) {
+              URL.revokeObjectURL(objectUrl);
+              blobUrls.delete(objectUrl);
+            }
             return;
           }
           element.replaceChildren(image);
@@ -281,6 +283,7 @@
 
         pageElements.clear();
         pageStates.clear();
+        originalFallbackNoticeShown = false;
         pageBox.replaceChildren();
         pageNumbers.forEach((pageNumber) => {
           const shell = document.createElement("section");
