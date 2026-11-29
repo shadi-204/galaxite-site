@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "galaxite-mobile-";
-const V = CACHE_PREFIX + "v50";
+const V = CACHE_PREFIX + "v52";
 const FILES = [
   "./",
   "./index.html",
@@ -7,9 +7,9 @@ const FILES = [
   "./style.css",
   "./v2.css",
   "./v3.css",
-  "./v4.css?v=32",
+  "./v4.css?v=34",
   "./data.js",
-  "./account.js?v=2",
+  "./account.js?v=4",
   "./reports.js",
   "./engagement.js?v=32",
   "./catalog.js?v=5",
@@ -17,10 +17,10 @@ const FILES = [
   "./app.js?v=10",
   "./v3.js?v=12",
   "./v4.js?v=2",
-  "./admin-embed.js",
+  "./admin-embed.js?v=2",
   "./admin.html",
-  "./admin.css",
-  "./admin.js",
+  "./admin.css?v=2",
+  "./admin.js?v=2",
   "./auth-config.js",
   "./supabase-client.js",
   "./payments-config.js",

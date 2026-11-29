@@ -97,20 +97,85 @@ async function getSdk() {
 let session = ls.get("vx-session", null);       // البريد أو null
 let authUserId = null;
 const keyOf = (e) => "vx-u:" + String(e).toLowerCase();
-const blank = (email, name) => ({ email, name: name || String(email).split("@")[0], bio: "", avatar: AVATARS[0], coins: 20, vipUntil: 0, unlocked: [], tx: [{ t: Date.now(), d: "هدية الترحيب", c: 20 }], xp: 0, read: [], daily: { last: "", streak: 0 }, joined: Date.now() });
+const blank = (email, name) => ({
+  email, name: name || String(email).split("@")[0], username: "", bio: "",
+  avatar: AVATARS[0], role: "user", coins: 20, vipUntil: 0, unlocked: [],
+  tx: [{ t: Date.now(), d: "هدية الترحيب", c: 20 }], xp: 0, read: [],
+  daily: { last: "", streak: 0 }, joined: Date.now()
+});
 const me = () => session ? { ...blank(session), ...ls.get(keyOf(session), {}) } : null;
-const put = (u) => {
-  ls.set(keyOf(u.email), u);
-  refreshHead();
-  if (authUserId && realProvider() === "supabase") {
-    window.GALAXITE_GET_SUPABASE_CLIENT?.().then((db) => db?.from("profiles")
-      .update({ display_name: u.name || String(u.email).split("@")[0], bio: u.bio || "" })
-      .eq("id", authUserId))
-      .then(({ error }) => { if (error) console.warn("Galaxite profile sync failed.", error); })
-      .catch((error) => console.warn("Galaxite profile sync failed.", error));
+const cacheProfile = (u) => { ls.set(keyOf(u.email), u); refreshHead(); };
+const put = (u) => cacheProfile(u);
+const PROFILE_COLUMNS = "username,display_name,bio,role,vip_until,avatar_key,created_at";
+function profileFromRow(row, email, fallback = {}) {
+  return {
+    ...blank(email, fallback.name), ...fallback, email,
+    name: String(row?.display_name || fallback.name || String(email).split("@")[0]).trim(),
+    username: row?.username ?? "", bio: row?.bio ?? "",
+    avatar: AVATARS.includes(row?.avatar_key) ? row.avatar_key : (fallback.avatar || AVATARS[0]),
+    role: row?.role || "user",
+    vipUntil: row?.vip_until ? (Date.parse(row.vip_until) || 0) : 0,
+    joined: row?.created_at ? (Date.parse(row.created_at) || fallback.joined || Date.now()) : (fallback.joined || Date.now())
+  };
+}
+async function loadDatabaseProfile(email, fallback = {}) {
+  const db = await window.GALAXITE_GET_SUPABASE_CLIENT?.();
+  if (!db) throw new Error("تعذر الاتصال بقاعدة بيانات الحساب.");
+  const { data: userData, error: userError } = await db.auth.getUser();
+  if (userError) throw userError;
+  const user = userData?.user;
+  if (!user?.id) throw new Error("انتهت جلسة الدخول. سجّل الدخول مرة أخرى.");
+  authUserId = user.id;
+  const { data, error } = await db.from("profiles").select(PROFILE_COLUMNS).eq("id", user.id).maybeSingle();
+  if (error) throw error;
+  if (data) return profileFromRow(data, email, fallback);
+  const initial = {
+    id: user.id, username: null,
+    display_name: fallback.name || String(email).split("@")[0],
+    bio: fallback.bio || "",
+    avatar_key: AVATARS.includes(fallback.avatar) ? fallback.avatar : AVATARS[0]
+  };
+  const { data: created, error: createError } = await db.from("profiles").insert(initial).select(PROFILE_COLUMNS).single();
+  if (createError) throw createError;
+  return profileFromRow(created, email, fallback);
+}
+async function saveDatabaseProfile(profile) {
+  const db = await window.GALAXITE_GET_SUPABASE_CLIENT?.();
+  if (!db) throw new Error("تعذر الاتصال بقاعدة بيانات الحساب.");
+  const { data: userData, error: userError } = await db.auth.getUser();
+  if (userError) throw userError;
+  const user = userData?.user;
+  if (!user?.id) throw new Error("انتهت جلسة الدخول. سجّل الدخول مرة أخرى.");
+  if (authUserId && authUserId !== user.id) throw new Error("تغيّرت جلسة الحساب. حدّث الصفحة ثم حاول مجددًا.");
+  authUserId = user.id;
+  const username = String(profile.username || "").trim().toLowerCase() || null;
+  if (username && !/^[a-z0-9_]{3,24}$/.test(username)) {
+    throw new Error("اسم المستخدم لازم يكون من 3 إلى 24 حرفًا إنجليزيًا أو رقمًا أو _.");
   }
+  const updates = {
+    username, display_name: String(profile.name || "").trim(),
+    bio: String(profile.bio || "").trim(),
+    avatar_key: AVATARS.includes(profile.avatar) ? profile.avatar : AVATARS[0],
+    updated_at: new Date().toISOString()
+  };
+  const { data, error } = await db.from("profiles").update(updates).eq("id", user.id).select(PROFILE_COLUMNS).maybeSingle();
+  if (error) {
+    if (error.code === "23505") throw new Error("اسم المستخدم ده مستخدم بالفعل. اختار اسمًا تاني.");
+    throw error;
+  }
+  if (!data) throw new Error("ملف الحساب غير موجود في قاعدة البيانات. سجّل الخروج وادخل تاني.");
+  return profileFromRow(data, profile.email, profile);
+}
+const isVip = (u) => Boolean(u && Number(u.vipUntil || 0) > Date.now());
+const ROLE_META = {
+  owner: { title: "Owner", subtitle: "مالك Galaxite", glyph: "✦" },
+  admin: { title: "Admin", subtitle: "إدارة الموقع", glyph: "◆" },
+  developer: { title: "Developer", subtitle: "تطوير Galaxite", glyph: "⌘" },
+  tester: { title: "Tester", subtitle: "اختبار الجودة", glyph: "◈" },
+  support: { title: "Support", subtitle: "دعم المجتمع", glyph: "✚" },
+  moderator: { title: "Moderator", subtitle: "إشراف المجتمع", glyph: "◇" },
+  user: { title: "Member", subtitle: "عضو في Galaxite", glyph: "●" }
 };
-const isVip = (u) => u && u.vipUntil > Date.now();
 const today = () => new Date().toISOString().slice(0, 10);
 
 /* ---------- الفصول المقفولة ---------- */
@@ -172,7 +237,7 @@ function refreshHead() {
   const slot = $("#acct"); if (!slot) return;
   const u = me();
   slot.innerHTML = u
-    ? `<a class="coinchip" href="#/store" aria-label="المتجر. رصيدك ${u.coins} عملة">${coin}<b>${u.coins}</b></a><a class="avchip" href="#/profile" aria-label="الملف الشخصي">${avatar(u)}</a>`
+    ? `<a class="coinchip" href="#/store" aria-label="المتجر. رصيدك ${u.coins} عملة">${coin}<b>${u.coins}</b></a>${u.role === "owner" ? '<a class="gx-dashboard-entry" href="#/admin" aria-label="لوحة تحكم المالك" title="لوحة تحكم المالك">⌘</a>' : ""}<a class="avchip" href="#/profile" aria-label="الملف الشخصي">${avatar(u)}</a>`
     : `<a class="btn ghost" href="#/store" aria-label="المتجر">${I.store}</a><a class="btn solid" href="#/login">دخول</a>`;
   document.querySelectorAll("#bnav a[data-r='profile'] span").forEach((s) => (s.textContent = u ? "حسابي" : "دخول"));
   document.querySelectorAll("#bnav a[data-r='profile']").forEach((a) => (a.href = u ? "#/profile" : "#/login"));
@@ -358,36 +423,18 @@ function passwordRecoveryPage() {
 window.GALAXITE_SHOW_PASSWORD_RECOVERY = passwordRecoveryPage;
 async function finish(email, name, next) {
   mode = "in";
-  if (realProvider() === "supabase") {
-    try {
-      const db = await window.GALAXITE_GET_SUPABASE_CLIENT?.();
-      const { data: { user }, error } = await db.auth.getUser();
-      if (error) throw error;
-      authUserId = user?.id || null;
-    } catch (error) {
-      console.warn("Galaxite could not read the authenticated user profile.", error);
-    }
-  }
   session = email;
   ls.set("vx-session", email);
-  const k = keyOf(email);
-  const ex = ls.get(k, null);
-  const profile = ex ? { ...blank(email), ...ex } : blank(email, name);
-  put(profile);
-  if (authUserId && realProvider() === "supabase") {
-    try {
-      const db = await window.GALAXITE_GET_SUPABASE_CLIENT?.();
-      const { error } = await db.from("profiles").upsert({
-        id: authUserId,
-        display_name: profile.name || String(email).split("@")[0],
-        bio: profile.bio || ""
-      }, { onConflict: "id" });
-      if (error) console.warn("Galaxite profile create/update failed.", error);
-    } catch (error) {
-      console.warn("Galaxite profile create/update failed.", error);
+  let profile = { ...blank(email, name), ...(ls.get(keyOf(email), {}) || {}) };
+  if (realProvider() === "supabase") {
+    try { profile = await loadDatabaseProfile(email, profile); }
+    catch (error) {
+      console.warn("Galaxite profile load after login failed.", error);
+      toast("دخلت الحساب، لكن تعذر تحميل ملفك من قاعدة البيانات. حاول تحديث الصفحة.", "err");
     }
   }
-  toast("أهلاً " + (me().name), "ok");
+  cacheProfile(profile);
+  toast("أهلاً " + (profile.name || email), "ok");
   confetti(30);
   location.hash = next || "#/profile";
 }
@@ -408,28 +455,16 @@ async function restore() {
     }
     session = email;
     ls.set("vx-session", email);
-    let profile = { ...blank(email), ...(ls.get(keyOf(email), {}) || {}) };
-    if (realProvider() === "supabase") {
-      const db = await window.GALAXITE_GET_SUPABASE_CLIENT?.();
-      const user = await s.currentUser?.();
-      authUserId = user?.id || null;
-      if (authUserId) {
-        const { data, error } = await db.from("profiles")
-          .select("display_name,bio").eq("id", authUserId).maybeSingle();
-        if (error) console.warn("Galaxite profile load failed.", error);
-        if (data) profile = { ...profile, name: data.display_name || profile.name, bio: data.bio || "" };
-        else {
-          const { error: insertError } = await db.from("profiles").upsert({
-            id: authUserId, display_name: profile.name, bio: profile.bio || ""
-          }, { onConflict: "id" });
-          if (insertError) console.warn("Galaxite profile bootstrap failed.", insertError);
-        }
-      }
-    }
-    put(profile);
+    const cached = { ...blank(email), ...(ls.get(keyOf(email), {}) || {}) };
+    const profile = realProvider() === "supabase"
+      ? await loadDatabaseProfile(email, cached)
+      : cached;
+    // Do not write old local values back over the canonical database record.
+    cacheProfile(profile);
     refreshHead();
   } catch (error) {
     console.warn("Galaxite session restore failed.", error);
+    toast("تعذر تحميل بيانات الحساب من قاعدة البيانات.", "err");
   }
 }
 
@@ -525,33 +560,100 @@ function storePage() {
 /* ---------- الملف الشخصي ---------- */
 function profilePage(WORKS, slugf) {
   const u = me(); if (!u) return loginPage("#/profile");
+  const role = ROLE_META[u.role] ? u.role : "user";
+  const meta = ROLE_META[role];
+  const vip = isVip(u);
   const L = level(u.xp), pct = Math.round(L.cur / L.need * 100);
   const hist = Object.entries(JSON.parse(localStorage.getItem("prog") || "{}")).filter(([t]) => WORKS.some((w) => w.title === t)).slice(-6).reverse();
   const favs = (JSON.parse(localStorage.getItem("marks") || "[]")).filter((t) => WORKS.some((w) => w.title === t));
   const R = 46, C = 2 * Math.PI * R;
-  $("#app").innerHTML = `<section class="prof rv"><div class="ring"><svg viewBox="0 0 110 110" aria-hidden="true"><circle cx="55" cy="55" r="${R}" class="rg0"/><circle cx="55" cy="55" r="${R}" class="rg1" style="stroke-dasharray:${C};stroke-dashoffset:${C * (1 - pct / 100)}"/></svg><span class="av">${avatar(u, "lg")}</span><em>${L.lv}</em></div>
-    <div class="pinfo"><h2 dir="auto">${esc(u.name)}${isVip(u) ? ' <span class="vip">VIP</span>' : ""}</h2><small dir="ltr">${esc(u.email)}</small><p dir="auto">${esc(u.bio) || "<i>أضف نبذة عنك</i>"}</p><div class="xpbar" title="${L.cur}/${L.need}"><i style="width:${pct}%"></i></div><small>المستوى ${L.lv} · ${L.need - L.cur} نقطة للمستوى التالي</small></div></section>
+  const profileClasses = "gx-profile gx-profile-" + role + (vip ? " gx-profile-vip" : "");
+  $("#app").innerHTML = `<section class="prof ${profileClasses} rv">
+      <div class="gx-profile-orbit" aria-hidden="true"></div>
+      <div class="ring"><svg viewBox="0 0 110 110" aria-hidden="true"><circle cx="55" cy="55" r="${R}" class="rg0"/><circle cx="55" cy="55" r="${R}" class="rg1" style="stroke-dasharray:${C};stroke-dashoffset:${C * (1 - pct / 100)}"/></svg><span class="av">${avatar(u, "lg")}</span><em>${L.lv}</em></div>
+      <div class="pinfo">
+        <div class="gx-profile-badges"><span class="gx-role-badge"><i>${meta.glyph}</i>${esc(meta.title)}</span>${vip ? '<span class="gx-vip-badge">✦ VIP</span>' : ""}</div>
+        <h2 dir="auto">${esc(u.name)}</h2>
+        ${u.username ? '<small class="gx-username" dir="ltr">@' + esc(u.username) + '</small>' : ""}
+        <small class="gx-account-email" dir="ltr">${esc(u.email)}</small>
+        <p class="gx-profile-bio" dir="auto">${esc(u.bio) || "<i>أضف نبذة تعرّف الناس بيك</i>"}</p>
+        <div class="gx-profile-subtitle">${esc(meta.subtitle)}${vip ? " · عضوية VIP سارية حتى " + new Date(u.vipUntil).toLocaleDateString("ar-EG") : ""}</div>
+        <div class="xpbar" title="${L.cur}/${L.need}"><i style="width:${pct}%"></i></div>
+        <small>المستوى ${L.lv} · ${L.need - L.cur} نقطة للمستوى التالي</small>
+      </div>
+    </section>
     <div class="stats rv"><div><b data-to="${u.read.length}">0</b><span>فصول مقروءة</span></div><div><b data-to="${favs.length}">0</b><span>في المفضلة</span></div><div><b data-to="${u.coins}">0</b><span>عملات</span></div><div><b data-to="${u.unlocked.length}">0</b><span>فصول مفتوحة</span></div></div>
-    <div class="btnrow"><a class="cta" href="#/store">${I.store}&nbsp;المتجر</a><button class="cta alt" id="pe">تعديل الملف</button><button class="cta alt" id="lo">خروج</button></div>
-    <h3 class="h">الشارات</h3><div class="badges">${BADGES.map((b) => `<div class="bdg rv ${b.ok(u) ? "got" : ""}"><span>${b.ok(u) ? I.medal : I.lock}</span><b>${b.t}</b><small>${b.d}</small></div>`).join("")}</div>
+    <div class="btnrow gx-profile-actions"><a class="cta" href="#/store">${I.store}&nbsp;المتجر</a><button class="cta alt" id="pe">تعديل الملف</button>${role === "owner" ? '<a class="cta gx-owner-dashboard-link" href="#/admin">⌘ لوحة تحكم المالك</a>' : ""}<button class="cta alt" id="lo">خروج</button></div>
+    <h3 class="h">الشارات والإنجازات</h3><div class="badges">${BADGES.map((b) => `<div class="bdg rv ${b.ok(u) ? "got" : ""}"><span>${b.ok(u) ? I.medal : I.lock}</span><b>${b.t}</b><small>${b.d}</small></div>`).join("")}</div>
     <h3 class="h">آخر قراءاتك</h3>${hist.length ? `<div class="chs">${hist.map(([t, c]) => `<a class="ch" href="#/r/${encodeURIComponent(t)}/${c}"><span dir="auto">${esc(t)}</span><small>فصل ${c}</small></a>`).join("")}</div>` : `<p class="empty">لسه ما قرأتش حاجة.</p>`}
-    <h3 class="h">إعدادات</h3><div class="setrow"><button class="cta alt" id="th">تبديل الوضع الفاتح/الداكن</button><button class="cta alt" id="dd">مسح بيانات حسابي من المتصفح</button></div>
-    ${realProvider() ? "" : `<p class="note">وضع تجريبي: كل بياناتك (العملات والفصول المفتوحة) محفوظة في متصفحك وممكن تتعدل. الأرصدة الحقيقية لازم تتخزن على سيرفر.</p>`}`;
+    <h3 class="h">إعدادات الحساب</h3><div class="setrow"><button class="cta alt" id="th">تبديل الوضع الفاتح/الداكن</button><button class="cta alt" id="dd">مسح بيانات القراءة من المتصفح</button></div>
+    ${realProvider() ? '<p class="note">اسم الحساب والنبذة والصورة والصلاحية محفوظة في قاعدة بيانات Galaxite. تقدم القراءة والمفضلة محفوظان محليًا على هذا الجهاز.</p>' : '<p class="note">وضع تجريبي: بيانات الحساب محفوظة في هذا المتصفح فقط.</p>'}`;
   reveal(); tilt();
   $("#lo").onclick = logout;
   $("#th").onclick = () => $("#theme").click();
   $("#dd").onclick = () => { if (!$("#dd").dataset.s) { $("#dd").dataset.s = 1; $("#dd").textContent = "اضغط تاني للتأكيد"; return; } localStorage.removeItem(keyOf(u.email)); logout(); };
   $("#pe").onclick = () => {
-    const d = document.createElement("div"); d.className = "modal"; d.setAttribute("role", "dialog"); d.setAttribute("aria-modal", "true"); d.setAttribute("aria-label", "تعديل الملف");
-    d.innerHTML = `<form class="mbox" id="pf"><h3>تعديل الملف</h3><label>الاسم<input id="pn" maxlength="24" value="${esc(u.name)}"></label><label>نبذة<textarea id="pb" maxlength="120" rows="2">${esc(u.bio)}</textarea></label><div class="avs" role="radiogroup" aria-label="الصورة">${AVATARS.map((a) => `<button type="button" role="radio" aria-label="صورة ${a.slice(1) * 1 + 1}" aria-checked="${a === u.avatar}" class="${a === u.avatar ? "on" : ""}" data-a="${a}"><i style="background:${GR(a)}"></i></button>`).join("")}</div><div class="mrow"><button class="cta" type="button" id="psv">حفظ</button><button class="cta alt" type="button" id="pc">إلغاء</button></div></form>`;
-    document.body.appendChild(d); let av = u.avatar; $("#pn", d).focus();
-    d.querySelectorAll(".avs button").forEach((b) => (b.onclick = () => { av = b.dataset.a; d.querySelectorAll(".avs button").forEach((x) => { x.classList.toggle("on", x === b); x.setAttribute("aria-checked", x === b); }); }));
-    $("#pc", d).onclick = () => d.remove(); d.onclick = (e) => { if (e.target === d) d.remove(); }; d.onkeydown = (e) => { if (e.key === "Escape") d.remove(); };
-    const save = () => { const x = me(); x.name = $("#pn", d).value.trim() || x.name; x.bio = $("#pb", d).value.trim(); x.avatar = av; put(x); d.remove(); toast("تم الحفظ", "ok"); profilePage(WORKS, slugf); };
-    $("#psv", d).onclick = save; $("#pf", d).onsubmit = (e) => { e.preventDefault(); save(); }; $("#pf", d).onkeydown = (e) => { if (e.key === "Enter" && e.target.tagName === "INPUT") { e.preventDefault(); save(); } };
+    const d = document.createElement("div");
+    d.className = "modal";
+    d.setAttribute("role", "dialog");
+    d.setAttribute("aria-modal", "true");
+    d.setAttribute("aria-label", "تعديل الملف");
+    d.innerHTML = `<form class="mbox gx-profile-form" id="pf">
+      <h3>تعديل الملف الشخصي</h3>
+      <label>الاسم الظاهر<input id="pn" maxlength="32" required value="${esc(u.name)}"></label>
+      <label>اسم المستخدم <small>(اختياري — يظهر بالشكل @username)</small><input id="pu" maxlength="24" dir="ltr" autocomplete="off" placeholder="username_123" value="${esc(u.username || "")}"></label>
+      <label>النبذة<textarea id="pb" maxlength="180" rows="3" placeholder="اكتب نبذة قصيرة عنك">${esc(u.bio)}</textarea></label>
+      <div class="gx-avatar-label">اختر صورتك</div>
+      <div class="avs" role="radiogroup" aria-label="الصورة">${AVATARS.map((a) => `<button type="button" role="radio" aria-label="صورة ${Number(a.slice(1)) + 1}" aria-checked="${a === u.avatar}" class="${a === u.avatar ? "on" : ""}" data-a="${a}"><i style="background:${GR(a)}"></i></button>`).join("")}</div>
+      <p class="err" id="pfe" role="alert" aria-live="polite"></p>
+      <div class="mrow"><button class="cta" type="submit" id="psv">حفظ التغييرات</button><button class="cta alt" type="button" id="pc">إلغاء</button></div>
+    </form>`;
+    document.body.appendChild(d);
+    let av = u.avatar;
+    $("#pn", d).focus();
+    d.querySelectorAll(".avs button").forEach((b) => (b.onclick = () => {
+      av = b.dataset.a;
+      d.querySelectorAll(".avs button").forEach((x) => {
+        x.classList.toggle("on", x === b);
+        x.setAttribute("aria-checked", String(x === b));
+      });
+    }));
+    $("#pc", d).onclick = () => d.remove();
+    d.onclick = (e) => { if (e.target === d) d.remove(); };
+    d.onkeydown = (e) => { if (e.key === "Escape") d.remove(); };
+    $("#pf", d).onsubmit = async (e) => {
+      e.preventDefault();
+      const button = $("#psv", d), errorBox = $("#pfe", d);
+      const name = $("#pn", d).value.trim();
+      const username = $("#pu", d).value.trim().toLowerCase();
+      const bio = $("#pb", d).value.trim();
+      if (!name) { errorBox.textContent = "اكتب الاسم الظاهر الأول."; return; }
+      if (username && !/^[a-z0-9_]{3,24}$/.test(username)) {
+        errorBox.textContent = "اسم المستخدم لازم يكون من 3 إلى 24 حرفًا إنجليزيًا أو رقمًا أو _.";
+        return;
+      }
+      const updated = { ...me(), name, username, bio, avatar: av };
+      button.disabled = true;
+      button.textContent = "جارٍ الحفظ...";
+      errorBox.textContent = "";
+      try {
+        const saved = realProvider() === "supabase" ? await saveDatabaseProfile(updated) : updated;
+        cacheProfile(saved);
+        d.remove();
+        toast("تم حفظ بيانات حسابك بنجاح", "ok");
+        profilePage(WORKS, slugf);
+      } catch (error) {
+        console.warn("Galaxite profile save failed.", error);
+        errorBox.textContent = error?.message || "تعذر حفظ الملف الشخصي. حاول مرة أخرى.";
+      } finally {
+        if (button.isConnected) {
+          button.disabled = false;
+          button.textContent = "حفظ التغييرات";
+        }
+      }
+    };
   };
 }
-
 window.VX = {
   toast, level, me, locked, premium, lockedScreen, loginPage,
   openAuth: (nextMode) => { mode = nextMode === "up" ? "up" : "in"; loginPage(); },
