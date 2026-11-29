@@ -4,7 +4,7 @@ on:
   # Schedules execute only from the default branch (main). The worker code
   # itself is checked out from galaxite-preview after the preview PR is merged.
   schedule:
-    - cron: "17 * * * *"
+    - cron: "*/15 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -57,12 +57,12 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           RUN_ONCE: "true"
-          MAX_JOBS_PER_RUN: "30"
+          MAX_JOBS_PER_RUN: "20"
           ASURA_BROWSE_PAGES: "22"
           ASURA_INITIAL_CHAPTERS: "1"
           ASURA_INITIAL_WORKS_WITH_CHAPTERS: "20"
-          ARABIC_INITIAL_CHAPTERS: "1"
-          ARABIC_CATALOG_MAX_PAGES: "150"
+          ARABIC_INITIAL_CHAPTERS: "0"
+          ARABIC_CATALOG_MAX_PAGES: "200"
           ARABIC_REFRESH_EXISTING: "0"
           LOG_LEVEL: "INFO"
         run: python worker/ingestion_worker.py
