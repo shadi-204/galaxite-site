@@ -94,6 +94,17 @@ class TemporaryPipelineTests(unittest.TestCase):
                 )
             self.assertEqual(list(Path(root).iterdir()), [])
 
+
+    def test_non_arabic_translation_fails_closed(self):
+        class EnglishTranslator:
+            def translate(self, text, *, source_language, target_language):
+                return "Hello again"
+
+        providers = self.providers()
+        providers["translator"] = EnglishTranslator()
+        with self.assertRaises(PageProcessingError):
+            process_page_ephemerally(image_bytes(), **providers)
+
     def test_missing_inpainting_output_fails_closed_and_cleans(self):
         class MissingInpainting:
             def remove_text(self, image_path, regions, output_path):
