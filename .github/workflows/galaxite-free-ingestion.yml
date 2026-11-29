@@ -9,7 +9,6 @@ on:
   push:
     branches:
       - galaxite-preview
-      - feature/temporary-ocr-reader
     paths:
       - "worker/ingestion_worker.py"
       - "worker/asura_adapter.py"
