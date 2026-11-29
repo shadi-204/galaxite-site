@@ -191,6 +191,22 @@ jobs:
           CHECKS=$(psql -qAt -F '|' -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT (SELECT relrowsecurity FROM pg_class WHERE oid='public.site_work_match_reviews'::regclass), NOT has_table_privilege('anon','public.site_work_match_reviews','SELECT'), has_function_privilege('authenticated','public.review_site_work_match(uuid,text)','EXECUTE'), NOT has_function_privilege('anon','public.review_site_work_match(uuid,text)','EXECUTE'), EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='site_work_source_links' AND column_name='proposed_work_id');")
           printf '%s\\n' "$CHECKS"
           test "$CHECKS" = "t|t|t|t|t"
+      - name: Register Arabic source adapters
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261129040000_register_arabic_sources.sql
+          SOURCE_RESULTS=$(psql -qAt -F '|' -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT adapter_key, enabled, authorization_status, base_url FROM public.site_content_sources WHERE source_key='azora';")
+          printf '%s\n' "$SOURCE_RESULTS"
+          test "$SOURCE_RESULTS" = "azora|f|pending|https://azorafly.com"
+      - name: Apply source foreign-key index cleanup
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261129050000_site_chapter_pages_unique_chapter_page.sql
+          INDEX_RESULTS=$(psql -qAt -F '|' -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT to_regclass('public.site_work_aliases_source_id_idx') IS NOT NULL, to_regclass('public.site_work_source_links_proposed_work_id_idx') IS NOT NULL, to_regclass('public.site_work_match_reviews_candidate_work_id_idx') IS NOT NULL;")
+          printf '%s\n' "$INDEX_RESULTS"
+          test "$INDEX_RESULTS" = "t|t|t"
       - name: Check browser JavaScript syntax
         run: |
           node --check catalog.js
