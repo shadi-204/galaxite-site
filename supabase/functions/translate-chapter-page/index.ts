@@ -343,7 +343,7 @@ Deno.serve(async (request: Request) => {
       const sourceController = new AbortController();
       const sourceTimeout = setTimeout(() => sourceController.abort(), 20000);
       try {
-        let sourceResponse: Response;
+        let sourceResponse: Response | null = null;
         if (page.image_url) {
           let sourceUrl: URL;
           try { sourceUrl = new URL(page.image_url); }
@@ -406,7 +406,7 @@ Deno.serve(async (request: Request) => {
             headers: storageHeaders,
           });
         }
-        if (sourceResponse.status !== 200 || sourceResponse.redirected) continue;
+        if (!sourceResponse || sourceResponse.status !== 200 || sourceResponse.redirected) continue;
         const sourceType = (sourceResponse.headers.get("content-type") || "")
           .split(";", 1)[0].trim().toLowerCase();
         if (!["image/png", "image/jpeg", "image/webp", "image/avif"].includes(sourceType)) continue;
