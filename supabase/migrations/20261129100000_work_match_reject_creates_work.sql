@@ -62,9 +62,9 @@ begin
     -- variants, but only on a canonical work that is already published.
     update public.site_chapters c
     set is_published = true
-    from public.site_chapter_source_links cl
-    join public.site_works w on w.id = c.work_id
+    from public.site_chapter_source_links cl, public.site_works w
     where cl.chapter_id = c.id
+      and w.id = c.work_id
       and cl.source_id = link_row.source_id
       and cl.content_language = 'ar'
       and cl.access_status = 'public'
