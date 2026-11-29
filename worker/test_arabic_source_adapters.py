@@ -73,6 +73,20 @@ class ArabicSourceAdapterTests(unittest.TestCase):
         self.assertEqual(result["content_language"], "ar")
         self.assertEqual(result["page_count"], 2)
 
+    def test_teamx_chapter_extracts_only_episode_images(self):
+        result = parse_arabic_chapter(
+            """
+            <img alt="site logo" src="https://cdn.olympustaff.com/logo.webp">
+            <img alt="image of episode" src="https://cdn.olympustaff.com/episode/001.webp">
+            <img alt="image of episode" src="https://cdn.olympustaff.com/episode/002.webp">
+            """,
+            "https://olympustaff.com/series/martial-peak/3862",
+            "teamx_html",
+        )
+        self.assertEqual(result["access_status"], "public")
+        self.assertEqual(result["page_count"], 2)
+        self.assertTrue(all("episode/" in url for url in result["page_urls"]))
+
     def test_azora_locked_chapter_is_never_treated_as_public(self):
         result = parse_arabic_chapter(
             """
