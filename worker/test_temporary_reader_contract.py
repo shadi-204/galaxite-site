@@ -98,6 +98,14 @@ class TemporaryReaderContractTests(unittest.TestCase):
         self.assertIn("_discover_arabic_source", worker)
         self.assertIn('authorization_status") != "authorized"', worker)
 
+    def test_reader_preserves_original_chapter_fallback_when_translation_is_unavailable(self):
+        catalog = self.read("catalog.js")
+        reader = self.read("temporary-reader.js")
+        self.assertIn("getChapterPages, getChapterPageNumbers, getTranslatedChapterPage", catalog)
+        self.assertIn("translationError?.status !== 503", reader)
+        self.assertIn("isAllowedOriginalImageUrl", reader)
+        self.assertIn("النسخة الأصلية مؤقتًا", reader)
+
     def test_admin_has_owner_only_source_controls_and_match_review(self):
         admin = self.read("admin.js")
         self.assertIn("const workerReady = true", admin)
