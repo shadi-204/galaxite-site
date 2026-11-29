@@ -164,7 +164,7 @@ Deno.serve(async (req: Request) => {
           .eq("chapter_id", chapterId)
           .maybeSingle();
         if (processingError) throw processingError;
-        if (processing?.source_id) {
+        if (processing && processing.source_id) {
           let processingSource = sourceById.get(String(processing.source_id));
           if (!processingSource) {
             const { data, error } = await db
