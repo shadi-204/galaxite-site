@@ -302,6 +302,84 @@ Deno.serve(async (request: Request) => {
       return json(404, "chapter_page_not_found", headers);
     }
 
+    // Team-X and Azora chapters are already Arabic. Serve their verified
+    // public page bytes directly through this gateway; do not spend OCR/R2
+    // resources translating Arabic dialogue again.
+    const sourceLinks = await databaseRequest(
+      "site_chapter_source_links?select=source_id,content_language,access_status&chapter_id=eq."
+        + encodeURIComponent(chapterId) + "&content_language=eq.ar&access_status=eq.public"
+    );
+    const arabicLinks = Array.isArray(sourceLinks) ? sourceLinks : [];
+    for (const link of arabicLinks) {
+      const sourceRows = await databaseRequest(
+        "site_content_sources?select=adapter_key,enabled,authorization_status&id=eq."
+          + encodeURIComponent(link.source_id) + "&limit=1"
+      );
+      const source = Array.isArray(sourceRows) ? sourceRows[0] : null;
+      if (!source?.enabled || source.authorization_status !== "authorized") continue;
+
+      const allowedImageHosts: Record<string, string> = {
+        teamx_html: "cdn.olympustaff.com",
+        azora: "storage.azorafly.com",
+      };
+      const expectedHost = allowedImageHosts[String(source.adapter_key || "")];
+      if (!expectedHost) continue;
+
+      const sourceController = new AbortController();
+      const sourceTimeout = setTimeout(() => sourceController.abort(), 20000);
+      try {
+        let sourceResponse: Response;
+        if (page.image_url) {
+          let sourceUrl: URL;
+          try { sourceUrl = new URL(page.image_url); }
+          catch { continue; }
+          if (
+            sourceUrl.protocol !== "https:" ||
+            sourceUrl.hostname !== expectedHost ||
+            sourceUrl.username || sourceUrl.password || sourceUrl.port
+          ) continue;
+          sourceResponse = await fetch(sourceUrl.toString(), {
+            method: "GET",
+            redirect: "manual",
+            signal: sourceController.signal,
+            headers: { "Accept": "image/avif,image/webp,image/png,image/jpeg" },
+          });
+        } else {
+          const objectPath = encodeStorageObjectPath(String(page.storage_path));
+          if (!String(page.storage_path).startsWith(chapterId + "/")) {
+            return json(403, "storage_path_not_allowed", headers);
+          }
+          const storageBase = new URL(SUPABASE_URL);
+          if (storageBase.protocol !== "https:" || storageBase.username || storageBase.password) {
+            throw new Error("storage_base_invalid");
+          }
+          const storageUrl = new URL(
+            "/storage/v1/object/authenticated/galaxite-chapters/" + objectPath,
+            storageBase,
+          ).toString();
+          const storageHeaders = new Headers({ "Accept": "image/avif,image/webp,image/png,image/jpeg", "apikey": SERVICE_KEY });
+          if (!SERVICE_KEY.startsWith("sb_secret_")) storageHeaders.set("Authorization", "Bearer " + SERVICE_KEY);
+          sourceResponse = await fetch(storageUrl, {
+            method: "GET",
+            redirect: "manual",
+            signal: sourceController.signal,
+            headers: storageHeaders,
+          });
+        }
+        if (sourceResponse.status !== 200 || sourceResponse.redirected) continue;
+        const sourceType = (sourceResponse.headers.get("content-type") || "")
+          .split(";", 1)[0].trim().toLowerCase();
+        if (!["image/png", "image/jpeg", "image/webp", "image/avif"].includes(sourceType)) continue;
+        const sourceBytes = await readLimited(sourceResponse, MAX_SOURCE_BYTES);
+        const directHeaders = new Headers(headers);
+        directHeaders.set("Content-Type", sourceType);
+        directHeaders.set("Content-Length", String(sourceBytes.byteLength));
+        return new Response(asArrayBuffer(sourceBytes), { status: 200, headers: directHeaders });
+      } finally {
+        clearTimeout(sourceTimeout);
+      }
+    }
+
     // Do not consume OCR resources until private R2 is configured.
     assertR2Configured();
     const claimRows = await databaseRequest("rpc/claim_site_translated_page", {
