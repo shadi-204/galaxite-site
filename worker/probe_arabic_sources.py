@@ -59,6 +59,27 @@ def probe(adapter: str, base_url: str) -> None:
             print(f"    {chapter['title']}: {result['access_status']} ({result['page_count']} visible pages)")
             if result["access_status"] == "public":
                 public_chapter_found = True
+                if result.get("page_urls"):
+                    try:
+                        image_bytes, image_type = _request(
+                            result["page_urls"][0],
+                            {
+                                "Accept": "image/avif,image/webp,image/png,image/jpeg",
+                                "Referer": chapter["url"],
+                            },
+                            max_bytes=3 * 1024 * 1024,
+                        )
+                        if not image_type.lower().startswith("image/") or not image_bytes:
+                            raise RuntimeError("sample image response was not an image")
+                        print(
+                            "      first image fetch: "
+                            + image_type
+                            + " ("
+                            + str(len(image_bytes))
+                            + " bytes)"
+                        )
+                    except Exception as exc:
+                        print("      WARNING: sample image fetch failed: " + str(exc))
                 break
         if public_chapter_found:
             break
