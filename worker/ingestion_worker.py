@@ -613,10 +613,16 @@ def _discover_arabic_source(
                 "source_url": chapter["url"],
                 "content_language": "ar",
                 "source_chapter_number": number,
-                "source_metadata": {"adapter": adapter, "source_title": chapter.get("title", "")},
+                "source_metadata": {
+                    "adapter": adapter,
+                    "source_title": chapter.get("title", ""),
+                    "access_hint": chapter.get("access_hint"),
+                },
             }
             if not existing_chapter_link:
-                source_link_fields["access_status"] = "unknown"
+                source_link_fields["access_status"] = (
+                    "locked" if chapter.get("access_hint") == "locked" else "unknown"
+                )
                 supabase.upsert(
                     "site_chapter_source_links", "chapter_id,source_id", source_link_fields
                 )
@@ -627,12 +633,15 @@ def _discover_arabic_source(
                     {
                         "source_url": chapter["url"],
                         "source_metadata": source_link_fields["source_metadata"],
+                        **({"access_status": "locked"} if chapter.get("access_hint") == "locked" else {}),
                         "last_verified_at": datetime.now(timezone.utc).isoformat(),
                     },
                 )
 
         if initial_chapters and chapter_items:
             for chapter in chapter_items[-initial_chapters:]:
+                if chapter.get("access_hint") == "locked":
+                    continue
                 chapter_id_rows = supabase.rows(
                     "site_chapters",
                     f"select=id&work_id=eq.{work_id}&chapter_number=eq.{chapter['number']}&limit=1",
