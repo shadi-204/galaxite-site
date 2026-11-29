@@ -40,7 +40,7 @@ class TemporaryReaderContractTests(unittest.TestCase):
         catalog = self.read("catalog.js")
         self.assertIn("getSourceChapterPages(chapterId, sourceLinkId, language)", reader)
         self.assertIn("isAllowedOriginalImageUrl", reader)
-        self.assertIn("الصورة الأصلية", reader)
+        self.assertIn("الصور الأصلية", reader)
         self.assertIn("originalOnly: true", catalog)
         self.assertNotIn("getTranslatedChapterPage(", reader)
         self.assertNotIn("translate-chapter-page", reader)
