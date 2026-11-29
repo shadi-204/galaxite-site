@@ -5,6 +5,7 @@ on:
     branches:
       - backup/pre-galaxite-overhaul-2026-11-28
       - galaxite-preview
+      - feature/temporary-ocr-reader
   workflow_dispatch:
 
 permissions:
