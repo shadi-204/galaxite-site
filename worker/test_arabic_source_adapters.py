@@ -101,6 +101,30 @@ class ArabicSourceAdapterTests(unittest.TestCase):
         self.assertEqual(result["access_status"], "locked")
         self.assertEqual(result["page_urls"], [])
 
+    def test_azora_paid_chapter_hint_is_preserved_from_catalogue(self):
+        detail = parse_arabic_detail(
+            """
+            <meta property="og:title" content="Sample Work">
+            <a href="/series/sample-work/chapter-79">الفصل 79 مدفوع</a>
+            """,
+            "https://azorafly.com/series/sample-work",
+            "azora",
+        )
+        self.assertEqual(detail["chapters"][0]["access_hint"], "locked")
+
+    def test_azora_paid_chapter_preview_images_are_still_locked(self):
+        result = parse_arabic_chapter(
+            """
+            <p>الفصل 79 مدفوع</p>
+            <img alt="Sample Work Page 1" src="https://storage.azorafly.com/chapter-79/001.webp">
+            <img alt="Sample Work Page 2" src="https://storage.azorafly.com/chapter-79/002.webp">
+            """,
+            "https://azorafly.com/series/sample-work/chapter-79",
+            "azora",
+        )
+        self.assertEqual(result["access_status"], "locked")
+        self.assertEqual(result["page_urls"], [])
+
     def test_external_image_hosts_are_rejected(self):
         result = parse_arabic_chapter(
             '<img src="https://untrusted.example/page.webp">',
