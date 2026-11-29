@@ -130,7 +130,7 @@
     const rows = [];
     while (true) {
       const result = await db.from("site_chapters")
-        .select("id,work_id,chapter_number,title,display_title,source_published_at,is_premium,created_at")
+        .select("id,work_id,chapter_number,title,display_title,source_published_at,is_premium,created_at,source_url")
         .eq("work_id", String(workId))
         .eq("is_published", true)
         .order("chapter_number", { ascending: false })
@@ -144,8 +144,67 @@
         display_title: chapter.display_title || null,
         source_published_at: chapter.source_published_at || null,
         is_premium: Boolean(chapter.is_premium),
-        created_at: chapter.created_at || null
+        created_at: chapter.created_at || null,
+        source_url: chapter.source_url || null
       })));
+
+      // Attach separately verified source variants so readers can choose
+      // Arabic first and English second without mixing their page URLs.
+      if (rows.length) {
+        try {
+          const chapterIds = rows.map((chapter) => String(chapter.id));
+          const { data: sourceLinks, error: linksError } = await db.from("site_chapter_source_links")
+            .select("id,chapter_id,source_id,source_url,content_language,access_status,source_metadata")
+            .in("chapter_id", chapterIds);
+          if (linksError) throw linksError;
+          const links = Array.isArray(sourceLinks) ? sourceLinks : [];
+          const sourceIds = [...new Set(links.map((link) => link.source_id).filter(Boolean))];
+          let sources = [];
+          if (sourceIds.length) {
+            const { data, error } = await db.from("site_content_sources")
+              .select("id,adapter_key,enabled,authorization_status")
+              .in("id", sourceIds);
+            if (error) throw error;
+            sources = Array.isArray(data) ? data : [];
+          }
+          const sourceById = new Map(sources.map((source) => [String(source.id), source]));
+          const byChapter = new Map();
+          for (const link of links) {
+            const source = sourceById.get(String(link.source_id));
+            const language = String(link.content_language || "").toLowerCase();
+            if (!["ar", "en"].includes(language) ||
+                link.access_status === "locked" ||
+                link.source_metadata?.access_hint === "locked" ||
+                source?.enabled !== true ||
+                source?.authorization_status !== "authorized") continue;
+            const variant = {
+              sourceLinkId: String(link.id),
+              language,
+              sourceUrl: link.source_url || "",
+              adapter: String(source.adapter_key || "")
+            };
+            const list = byChapter.get(String(link.chapter_id)) || [];
+            list.push(variant);
+            byChapter.set(String(link.chapter_id), list);
+          }
+          for (const chapter of rows) {
+            let variants = byChapter.get(String(chapter.id)) || [];
+            // Older Asura chapters may predate source-link rows.
+            if (!variants.length && chapter.source_url) {
+              variants = [{ sourceLinkId: "", language: "en", sourceUrl: chapter.source_url, adapter: "asura_scans" }];
+            }
+            variants.sort((a, b) => (a.language === "ar" ? 0 : 1) - (b.language === "ar" ? 0 : 1));
+            chapter.sourceVariants = variants;
+          }
+        } catch (sourceError) {
+          console.warn("Chapter source variants unavailable; keeping chapter metadata.", sourceError);
+          for (const chapter of rows) {
+            chapter.sourceVariants = chapter.source_url
+              ? [{ sourceLinkId: "", language: "en", sourceUrl: chapter.source_url, adapter: "asura_scans" }]
+              : [];
+          }
+        }
+      }
       if (batch.length < pageSize) break;
       offset += pageSize;
     }
@@ -431,6 +490,21 @@
     const cachedNumbers = await readNumbers();
     if (!cachedNumbers || !cachedNumbers.length) throw new Error("chapter_pages_not_found");
     return cachedNumbers;
+  }
+
+  async function getSourceChapterPages(chapterId, sourceLinkId = "") {
+    if (typeof chapterId !== "string" || !chapterId) throw new Error("chapter_id_missing");
+    const db = await getClient();
+    if (!db?.functions?.invoke) throw new Error("source_reader_unavailable");
+    const body = { chapterId, originalOnly: true };
+    if (sourceLinkId) body.sourceLinkId = String(sourceLinkId);
+    const result = await db.functions.invoke("refresh-chapter-images", { body });
+    if (result.error) throw result.error;
+    const urls = Array.isArray(result.data?.urls)
+      ? result.data.urls.filter((url) => typeof url === "string" && url.startsWith("https://"))
+      : [];
+    if (!urls.length) throw new Error("source_pages_unavailable");
+    return urls;
   }
 
   async function getTranslatedChapterPage(chapterId, pageNumber, signal) {
