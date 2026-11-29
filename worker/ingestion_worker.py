@@ -279,9 +279,7 @@ def _discover_asura(supabase: Supabase, source: dict[str, Any], job: dict[str, A
             {item["number"] for item in latest_chapters}
             if initial_chapters and work_index < link_works else set()
         )
-        for chapter in latest_chapters:
-            if chapter["number"] not in selected_for_links:
-                continue
+        for chapter in chapters:
             chapter_query = (
                 f"select=id&work_id=eq.{work_id}"
                 f"&chapter_number=eq.{chapter['number']}&limit=1"
@@ -300,6 +298,8 @@ def _discover_asura(supabase: Supabase, source: dict[str, Any], job: dict[str, A
                 "source_chapter_number": chapter["number"],
                 "source_metadata": {"adapter": "asura_scans"},
             })
+            if chapter["number"] not in selected_for_links:
+                continue
             prior = supabase.rows(
                 "site_ingestion_jobs",
                 f"select=id&external_chapter_id=eq.{chapter_id}"
