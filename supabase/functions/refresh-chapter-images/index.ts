@@ -121,7 +121,7 @@ Deno.serve(async (req: Request) => {
       .eq("chapter_id", chapterId);
     if (linksError) throw linksError;
 
-    const links = Array.isArray(sourceLinks) ? [...sourceLinks] : [];
+    const links: any[] = Array.isArray(sourceLinks) ? [...sourceLinks] : [];
     if (!links.length && chapter.source_url) {
       links.push({
         id: null,
