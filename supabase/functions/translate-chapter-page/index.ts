@@ -353,16 +353,31 @@ Deno.serve(async (request: Request) => {
             sourceUrl.hostname !== expectedHost ||
             sourceUrl.username || sourceUrl.password || sourceUrl.port
           ) continue;
-          sourceResponse = await fetch(sourceUrl.toString(), {
-            method: "GET",
-            redirect: "manual",
-            signal: sourceController.signal,
-            headers: {
-              "Accept": "image/avif,image/webp,image/png,image/jpeg",
-              "User-Agent": "Mozilla/5.0 (compatible; GalaxiteReader/1.0)",
-              ...(sourceReferer ? { "Referer": sourceReferer } : {}),
-            },
-          });
+          let currentImageUrl = sourceUrl;
+          for (let redirectCount = 0; redirectCount <= 3; redirectCount += 1) {
+            sourceResponse = await fetch(currentImageUrl.toString(), {
+              method: "GET",
+              redirect: "manual",
+              signal: sourceController.signal,
+              headers: {
+                "Accept": "image/avif,image/webp,image/png,image/jpeg",
+                "User-Agent": "Mozilla/5.0 (compatible; GalaxiteReader/1.0)",
+                ...(sourceReferer ? { "Referer": sourceReferer } : {}),
+              },
+            });
+            if (sourceResponse.status < 300 || sourceResponse.status >= 400) break;
+            const location = sourceResponse.headers.get("location");
+            if (!location || redirectCount === 3) break;
+            let nextImageUrl: URL;
+            try { nextImageUrl = new URL(location, currentImageUrl); }
+            catch { break; }
+            if (
+              nextImageUrl.protocol !== "https:" ||
+              nextImageUrl.hostname !== expectedHost ||
+              nextImageUrl.username || nextImageUrl.password || nextImageUrl.port
+            ) break;
+            currentImageUrl = nextImageUrl;
+          }
         } else {
           const processingRows = await databaseRequest(
             "site_chapter_processing_jobs?select=source_id&chapter_id=eq."
