@@ -58,6 +58,41 @@ def probe(adapter: str, base_url: str) -> None:
     if not public_chapter_found:
         print(f"  WARNING: {adapter} had no public chapter image found in first 3 series.")
 
+    if adapter == "azora":
+        import re
+        for candidate_path in (
+            "/series", "/series?page=1", "/series?page=2",
+            "/series/page/2", "/page/2", "/sitemap.xml",
+            "/sitemap_index.xml", "/wp-sitemap.xml",
+        ):
+            candidate_url = base_url.rstrip("/") + candidate_path
+            try:
+                candidate_html, candidate_type = _request(
+                    candidate_url, {"Accept": "text/html,application/xml"}, max_bytes=6 * 1024 * 1024
+                )
+                candidate_text = candidate_html.decode("utf-8", "replace")
+                candidate_items = parse_arabic_listing(candidate_text, candidate_url, adapter)
+                series_paths = sorted(set(re.findall(r"https://azorafly\.com/series/[a-z0-9-]+", candidate_text, re.I)))
+                page_attrs = re.findall(r"<(?:button|a)\b[^>]*(?:page|pagination)[^>]*>", candidate_text, re.I)
+                print(
+                    "  Azora diagnostic "
+                    + candidate_path
+                    + ": "
+                    + str(len(candidate_items))
+                    + " parsed series, "
+                    + str(len(series_paths))
+                    + " raw series URLs, "
+                    + str(len(page_attrs))
+                    + " pagination tags, content-type="
+                    + candidate_type
+                )
+                for tag in page_attrs[:5]:
+                    print("    pagination:", tag[:260])
+                if "sitemap" in candidate_path and "<loc>" in candidate_text:
+                    sitemap_urls = re.findall(r"<loc>\s*(https://azorafly\.com/series/[^<]+)</loc>", candidate_text, re.I)
+                    print("    sitemap series URLs:", len(sitemap_urls))
+            except Exception as exc:
+                print("  Azora diagnostic " + candidate_path + " failed: " + str(exc))
     page_two_url = base_url.rstrip("/") + config["listing_path"] + "?page=2"
     try:
         page_two_html, _ = _request(page_two_url, {"Accept": "text/html"}, max_bytes=5 * 1024 * 1024)
