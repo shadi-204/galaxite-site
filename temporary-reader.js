@@ -1,5 +1,19 @@
-/* Arabic-only temporary reader. Page images remain in memory as Blob URLs. */
+/* Source-aware reader: prefer Arabic pages, but preserve the existing source reader as a fallback. */
 (() => {
+  function isAllowedOriginalImageUrl(raw) {
+    try {
+      const url = new URL(raw);
+      if (url.protocol !== "https:" || url.username || url.password || url.port || url.hash) return false;
+      if (url.hostname === "cdn.asurascans.com") return url.pathname.startsWith("/asura-images/chapters/");
+      if (url.hostname === "cdn.olympustaff.com" || url.hostname === "storage.azorafly.com") return true;
+      const projectUrl = new URL(window.AUTH_CONFIG?.supabase?.url || "");
+      return url.hostname === projectUrl.hostname &&
+        /^\/storage\/v1\/object\/(?:sign|authenticated)\/galaxite-chapters\//.test(url.pathname);
+    } catch {
+      return false;
+    }
+  }
+
   function showState(host, title, detail, retryLabel, retryAction) {
     const box = document.createElement("div");
     box.className = "reader-empty gx-reader-state";
@@ -29,6 +43,7 @@
     let running = false;
     let fallbackFrame = 0;
     let metadataRetryUsed = false;
+    let originalFallbackNoticeShown = false;
     const queue = [];
     const pageElements = new Map();
     const pageStates = new Map();
@@ -74,6 +89,16 @@
           start();
         }
       );
+    }
+
+    function showOriginalFallbackNotice() {
+      if (originalFallbackNoticeShown || disposed) return;
+      originalFallbackNoticeShown = true;
+      const notice = document.createElement("div");
+      notice.className = "gx-reader-state";
+      notice.setAttribute("role", "status");
+      notice.textContent = "الترجمة العربية غير جاهزة لهذا الفصل حاليًا؛ نعرض النسخة الأصلية مؤقتًا.";
+      pageBox.prepend(notice);
     }
 
     function showLoading(element, pageNumber) {
@@ -137,22 +162,40 @@
         timers.add(timer);
         let objectUrl = "";
         try {
-          const blob = await catalog.getTranslatedChapterPage(
-            chapterId,
-            pageNumber,
-            controller.signal
-          );
+          let imageUrl = "";
+          try {
+            const blob = await catalog.getTranslatedChapterPage(
+              chapterId,
+              pageNumber,
+              controller.signal
+            );
+            objectUrl = URL.createObjectURL(blob);
+            blobUrls.add(objectUrl);
+            imageUrl = objectUrl;
+          } catch (translationError) {
+            if (
+              translationError?.status !== 503 ||
+              typeof catalog.getChapterPages !== "function"
+            ) throw translationError;
+            const originalUrls = await catalog.getChapterPages(
+              work.id || "",
+              chapterNum,
+              chapterId
+            );
+            const originalUrl = Array.isArray(originalUrls) ? originalUrls[pageNumber - 1] : "";
+            if (!isAllowedOriginalImageUrl(originalUrl)) throw translationError;
+            imageUrl = originalUrl;
+            showOriginalFallbackNotice();
+          }
           if (disposed) return;
-          objectUrl = URL.createObjectURL(blob);
-          blobUrls.add(objectUrl);
           const image = document.createElement("img");
           image.alt = "صفحة " + pageNumber;
           image.decoding = "async";
           image.loading = pageNumber <= 2 ? "eager" : "lazy";
           await new Promise((resolve, reject) => {
             image.onload = resolve;
-            image.onerror = () => reject(new Error("translated_image_decode_failed"));
-            image.src = objectUrl;
+            image.onerror = () => reject(new Error("chapter_image_decode_failed"));
+            image.src = imageUrl;
           });
 
           if (disposed || !element.isConnected) {
