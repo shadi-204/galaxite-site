@@ -137,6 +137,32 @@ class Supabase:
         return (result or [{}])[0]
 
 
+def _fetch_all_rows(
+    supabase: Supabase,
+    table: str,
+    select: str,
+    *,
+    page_size: int = 1000,
+    max_pages: int = 100,
+) -> list[dict[str, Any]]:
+    """Fetch a complete bounded PostgREST collection without silent 1000-row truncation."""
+    if page_size < 1 or page_size > 1000 or max_pages < 1:
+        raise ValueError("Invalid pagination bounds.")
+    collected: list[dict[str, Any]] = []
+    for page in range(max_pages):
+        offset = page * page_size
+        batch = supabase.rows(
+            table,
+            f"select={select}&order=id.asc&limit={page_size}&offset={offset}",
+        )
+        if not batch:
+            return collected
+        collected.extend(batch)
+        if len(batch) < page_size:
+            return collected
+    raise WorkerError(f"Pagination safety limit reached while reading {table}.")
+
+
 def _validate_manifest(data: Any) -> dict[str, Any]:
     if not isinstance(data, dict) or data.get("schema") != "galaxite-feed-v1":
         raise WorkerError("Feed must declare schema=galaxite-feed-v1.")
@@ -480,7 +506,15 @@ def _discover_arabic_source(
         config["key"], page, len(listings), len(all_listings),
     )
 
-    works = supabase.rows("site_works", "select=id,title,genres,description&limit=1000")
+    works = _fetch_all_rows(
+        supabase, "site_works", "id,title,genres,description"
+    )
+    alias_rows = _fetch_all_rows(supabase, "site_work_aliases", "id,work_id,alias")
+    aliases_by_work: dict[str, list[str]] = {}
+    for alias_row in alias_rows:
+        aliases_by_work.setdefault(str(alias_row.get("work_id") or ""), []).append(
+            str(alias_row.get("alias") or "")
+        )
     imported = 0
     initial_chapters = max(0, min(5, int(os.getenv("ARABIC_INITIAL_CHAPTERS", "0"))))
 
@@ -548,6 +582,7 @@ def _discover_arabic_source(
                         "genres": candidate.get("genres") or [],
                         "description": candidate.get("description") or "",
                     },
+                    confirmed_aliases=aliases_by_work.get(str(candidate.get("id") or ""), []),
                 )
                 if result["decision"] == "auto_link":
                     work_id = candidate["id"]
@@ -631,6 +666,9 @@ def _discover_arabic_source(
                 "normalized_alias": normalized,
                 "alias_kind": "arabic",
             })
+            known_aliases = aliases_by_work.setdefault(str(work_id), [])
+            if title not in known_aliases:
+                known_aliases.append(title)
 
         chapter_items = detail.get("chapters") or []
         for chapter in chapter_items:

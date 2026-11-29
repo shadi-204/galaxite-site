@@ -26,6 +26,28 @@ class FeedValidationTests(unittest.TestCase):
         with self.assertRaises(WorkerError):
             _https_url("https://example.com:8443/feed.json")
 
+    def test_fetch_all_rows_uses_offset_until_the_final_partial_page(self):
+        class PagedDB:
+            def __init__(self):
+                self.queries = []
+
+            def rows(self, table, query):
+                self.queries.append(query)
+                if "offset=0" in query:
+                    return [{"id": "1"}, {"id": "2"}]
+                if "offset=2" in query:
+                    return [{"id": "3"}]
+                return []
+
+        db = PagedDB()
+        rows = ingestion_worker._fetch_all_rows(
+            db, "site_works", "id,title", page_size=2, max_pages=3
+        )
+        self.assertEqual([row["id"] for row in rows], ["1", "2", "3"])
+        self.assertEqual(len(db.queries), 2)
+        self.assertIn("offset=0", db.queries[0])
+        self.assertIn("offset=2", db.queries[1])
+
 
 class FakeSupabase:
     def __init__(self):
