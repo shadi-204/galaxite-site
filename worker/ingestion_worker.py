@@ -785,7 +785,12 @@ def _fetch_chapter(supabase: Supabase, source: dict[str, Any], job: dict[str, An
         suffix = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/avif": "avif"}[mime]
         path = f"{chapter_id}/{index:03d}.{suffix}"
         supabase.upload(bucket, path, content, mime, upsert=True)
-        page_rows.append({"chapter_id": chapter_id, "page_number": index, "storage_path": path})
+        page_rows.append({
+            "chapter_id": chapter_id,
+            "page_number": index,
+            "storage_path": path,
+            "image_url": None,
+        })
     for row in page_rows:
         supabase.upsert("site_chapter_pages", "chapter_id,page_number", row)
     processing = supabase.rows("site_chapter_processing_jobs", f"select=id&chapter_id=eq.{chapter_id}&limit=1")
