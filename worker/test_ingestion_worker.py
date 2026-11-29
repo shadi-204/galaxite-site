@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import patch
 
 import ingestion_worker
-from ingestion_worker import WorkerError, _validate_manifest, _https_url, _fetch_chapter
+from ingestion_worker import WorkerError, _validate_manifest, _https_url, _fetch_chapter, _discover, schedule_discovery
 
 
 class FeedValidationTests(unittest.TestCase):
@@ -94,6 +94,46 @@ class ArabicSourceFetchTests(unittest.TestCase):
             table == "site_ingestion_jobs" and row.get("status") == "completed"
             for table, _, row in db.updates
         ))
+
+
+    def test_json_feed_refresh_does_not_unpublish_existing_work(self):
+        db = FakeSupabase()
+        db.rows = lambda table, query: [{"id": "existing-work"}] if table == "site_works" else []
+        source = {
+            "id": "source-json",
+            "adapter_key": "galaxite_json_feed",
+            "enabled": True,
+            "authorization_status": "authorized",
+            "base_url": "https://feed.example",
+        }
+        job = {"id": "discover-job"}
+        manifest = {"schema": "galaxite-feed-v1", "works": [{
+            "title": "Existing title", "chapters": []
+        }]}
+        with patch.object(ingestion_worker, "_source_manifest", return_value=(manifest, "feed.example")):
+            _discover(db, source, job)
+        work_updates = [row for table, _, row in db.updates if table == "site_works"]
+        self.assertEqual(len(work_updates), 1)
+        self.assertNotIn("is_published", work_updates[0])
+
+    def test_schedule_deduplicates_legacy_adapter_rows(self):
+        class ScheduleDB(FakeSupabase):
+            def rows(self, table, query):
+                if table == "site_content_sources":
+                    return [
+                        {"id": "asura-old", "source_key": "asura-legacy", "adapter_key": "asura_scans", "poll_interval_minutes": 60},
+                        {"id": "asura-main", "source_key": "asura_scans", "adapter_key": "asura_scans", "poll_interval_minutes": 60},
+                        {"id": "teamx", "source_key": "teamx", "adapter_key": "teamx_html", "poll_interval_minutes": 60},
+                        {"id": "azora", "source_key": "azora", "adapter_key": "azora", "poll_interval_minutes": 60},
+                        {"id": "feed-a", "source_key": "feed-a", "adapter_key": "galaxite_json_feed", "poll_interval_minutes": 60},
+                    ]
+                return []
+        db = ScheduleDB()
+        schedule_discovery(db)
+        queued_source_ids = [row["source_id"] for _, row in db.inserts]
+        self.assertEqual(queued_source_ids.count("asura-main"), 1)
+        self.assertNotIn("asura-old", queued_source_ids)
+        self.assertEqual(set(queued_source_ids), {"asura-main", "teamx", "azora", "feed-a"})
 
     def test_public_teamx_chapter_downloads_only_allowlisted_page_images(self):
         db = FakeSupabase()
