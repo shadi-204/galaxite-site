@@ -39,7 +39,12 @@ def probe(adapter: str, base_url: str) -> None:
         )
         chapters = detail.get("chapters") or []
         print(f"  {entry['title']}: {len(chapters)} chapter links")
-        for chapter in reversed(chapters[-3:]):
+        sample_chapters = chapters[:3] + list(reversed(chapters[-3:]))
+        seen_chapters = set()
+        for chapter in sample_chapters:
+            if chapter["external_id"] in seen_chapters:
+                continue
+            seen_chapters.add(chapter["external_id"])
             if chapter.get("access_hint") == "locked":
                 print(f"    {chapter['title']}: locked hint")
                 continue
