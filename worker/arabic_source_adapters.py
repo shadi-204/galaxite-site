@@ -278,7 +278,7 @@ def parse_arabic_chapter(html: str, page_url: str, adapter_key: str) -> dict:
     # Visible page images take precedence: some themes include hidden purchase
     # dialogs in every page's HTML, even when the chapter itself is readable.
     azora_paid_marker = adapter_key == "azora" and re.search(
-        r"(?:فصل\\s+مدفوع|مدفوع\\s+بالكامل|\\bمدفوع\\b|فصل\\s+مقفل|\\bpaid\\s+chapter\\b)",
+        r"(?:فصل\s+مدفوع|مدفوع\s+بالكامل|\bمدفوع\b|فصل\s+مقفل|\bpaid\s+chapter\b)",
         body_text,
         re.I,
     )
