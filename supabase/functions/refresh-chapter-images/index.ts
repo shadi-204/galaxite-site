@@ -279,6 +279,12 @@ Deno.serve(async (req: Request) => {
       }
       if (!urls.length) continue;
 
+      const { error: stalePageError } = await db.from("site_chapter_pages")
+        .delete()
+        .eq("chapter_id", chapterId)
+        .gt("page_number", urls.length);
+      if (stalePageError) throw stalePageError;
+
       const rows = urls.map((image_url, index) => ({
         chapter_id: chapterId, page_number: index + 1, image_url,
       }));
