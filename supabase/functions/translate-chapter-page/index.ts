@@ -306,7 +306,7 @@ Deno.serve(async (request: Request) => {
     // public page bytes directly through this gateway; do not spend OCR/R2
     // resources translating Arabic dialogue again.
     const sourceLinks = await databaseRequest(
-      "site_chapter_source_links?select=source_id,content_language,access_status,source_metadata&chapter_id=eq."
+      "site_chapter_source_links?select=source_id,source_url,content_language,access_status,source_metadata&chapter_id=eq."
         + encodeURIComponent(chapterId) + "&content_language=eq.ar&access_status=eq.public"
     );
     const arabicLinks = Array.isArray(sourceLinks) ? sourceLinks : [];
@@ -323,8 +323,22 @@ Deno.serve(async (request: Request) => {
         teamx_html: "cdn.olympustaff.com",
         azora: "storage.azorafly.com",
       };
-      const expectedHost = allowedImageHosts[String(source.adapter_key || "")];
+      const adapter = String(source.adapter_key || "");
+      const expectedHost = allowedImageHosts[adapter];
       if (!expectedHost) continue;
+      const allowedRefererHosts: Record<string, string> = {
+        teamx_html: "olympustaff.com",
+        azora: "azorafly.com",
+      };
+      let sourceReferer = "";
+      try {
+        const refererUrl = new URL(String(link.source_url || ""));
+        if (
+          refererUrl.protocol === "https:" &&
+          refererUrl.hostname === allowedRefererHosts[adapter] &&
+          !refererUrl.username && !refererUrl.password && !refererUrl.port
+        ) sourceReferer = refererUrl.toString();
+      } catch { /* Referer is optional; the image host is still strictly checked. */ }
 
       const sourceController = new AbortController();
       const sourceTimeout = setTimeout(() => sourceController.abort(), 20000);
@@ -343,7 +357,11 @@ Deno.serve(async (request: Request) => {
             method: "GET",
             redirect: "manual",
             signal: sourceController.signal,
-            headers: { "Accept": "image/avif,image/webp,image/png,image/jpeg" },
+            headers: {
+              "Accept": "image/avif,image/webp,image/png,image/jpeg",
+              "User-Agent": "Mozilla/5.0 (compatible; GalaxiteReader/1.0)",
+              ...(sourceReferer ? { "Referer": sourceReferer } : {}),
+            },
           });
         } else {
           const processingRows = await databaseRequest(
