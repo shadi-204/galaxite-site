@@ -8,6 +8,7 @@ on:
       - feature/temporary-ocr-reader
       - feature/original-language-reader
       - feature/prevent-cross-source-work-duplicates
+      - feature/dashboard-profile-redesign
   pull_request:
     branches:
       - galaxite-preview

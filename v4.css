@@ -1108,3 +1108,62 @@ body.gx-home-page .stat3 b {
   .chr>.chapter-languages{padding-inline-start:56px}
   .chapter-language{min-height:25px;padding:2px 8px;font-size:10px}
 }
+
+
+/* Role-specific Galaxite profile identities and the dedicated Owner workspace route */
+body.gx-admin-route .head,
+body.gx-admin-route .foot,
+body.gx-admin-route #bnav{display:none!important}
+body.gx-admin-route #app{width:100%;max-width:none;min-height:100dvh;margin:0;padding:0}
+body.gx-admin-route .gx-admin-shell{width:100%;max-width:none;height:100dvh;min-height:100dvh;margin:0;padding:0}
+body.gx-admin-route .gx-admin-frame{width:100%;height:100dvh;min-height:100dvh;border:0;border-radius:0;background:#0b0e16}
+#app .prof.gx-profile{position:relative;isolation:isolate;overflow:hidden;display:flex;align-items:center;gap:26px;padding:28px;border:1px solid var(--line);border-radius:24px;background:linear-gradient(135deg,#151a26,#111722);box-shadow:0 18px 50px #0002}
+#app .gx-profile-orbit{position:absolute;z-index:-1;width:310px;height:310px;inset-inline-start:-90px;top:-170px;border-radius:50%;border:1px solid #ffffff13;box-shadow:0 0 0 28px #ffffff05,0 0 0 58px #ffffff03}
+#app .gx-profile .pinfo{min-width:0}
+#app .gx-profile h2{margin:8px 0 3px;font-size:clamp(23px,4vw,32px)}
+#app .gx-profile .gx-profile-badges{display:flex;flex-wrap:wrap;gap:8px}
+#app .gx-role-badge,#app .gx-vip-badge{display:inline-flex;align-items:center;gap:7px;padding:6px 12px;border:1px solid #ffffff25;border-radius:999px;background:#ffffff0c;font-size:12px;font-weight:800;letter-spacing:.2px}
+#app .gx-role-badge i{font-style:normal;font-size:15px}
+#app .gx-vip-badge{color:#f6d98b;border-color:#e6bd5e66;background:#d6b45a1b}
+#app .gx-username{display:inline-block;margin-top:2px;color:var(--mut);font-size:13px}
+#app .gx-account-email{display:block;margin-top:4px;color:var(--mut);font-size:12px}
+#app .gx-profile-bio{max-width:760px;margin:13px 0 7px;font-size:14px;line-height:1.9}
+#app .gx-profile-subtitle{margin:0 0 11px;color:var(--mut);font-size:12px}
+#app .gx-profile-owner{border-color:#caa95d70;background:radial-gradient(ellipse at 15% 10%,#c9a34c24,transparent 55%),linear-gradient(135deg,#211f20,#171a22);box-shadow:0 18px 58px #c9a34c12}
+#app .gx-profile-owner .ring{filter:drop-shadow(0 0 14px #e2bc6c45)}
+#app .gx-profile-owner .rg1{stroke:#d8b861}
+#app .gx-profile-owner .gx-role-badge{color:#f3d990;border-color:#d8b86177;background:#d8b8611c}
+#app .gx-profile-admin{border-color:#9a81ff66;background:radial-gradient(ellipse at 15% 10%,#8e75ff28,transparent 55%),linear-gradient(135deg,#1c1a2b,#151a27)}
+#app .gx-profile-admin .rg1{stroke:#a58cff}
+#app .gx-profile-admin .gx-role-badge{color:#c7b7ff;border-color:#9b83ff66;background:#8d74ff1d}
+#app .gx-profile-developer{border-color:#56c6e166;background:radial-gradient(ellipse at 15% 10%,#47c1d92b,transparent 55%),linear-gradient(135deg,#10232c,#151c27)}
+#app .gx-profile-developer .rg1{stroke:#62cbe4}
+#app .gx-profile-developer .gx-role-badge{color:#91e2f5;border-color:#58c5df66;background:#58c5df1b}
+#app .gx-profile-tester{border-color:#6bd3ae66;background:radial-gradient(ellipse at 15% 10%,#61cba72a,transparent 55%),linear-gradient(135deg,#122721,#151d28)}
+#app .gx-profile-tester .rg1{stroke:#71d8b1}
+#app .gx-profile-tester .gx-role-badge{color:#9eebce;border-color:#70d9b266;background:#70d9b21b}
+#app .gx-profile-support{border-color:#71b4ed66;background:radial-gradient(ellipse at 15% 10%,#60a8e72a,transparent 55%),linear-gradient(135deg,#142238,#151c29)}
+#app .gx-profile-support .rg1{stroke:#71b9f0}
+#app .gx-profile-support .gx-role-badge{color:#a8d5ff;border-color:#71b9f066;background:#71b9f01b}
+#app .gx-profile-moderator{border-color:#e5a15d66;background:radial-gradient(ellipse at 15% 10%,#df9c5128,transparent 55%),linear-gradient(135deg,#2b2118,#181c27)}
+#app .gx-profile-moderator .rg1{stroke:#e5a15d}
+#app .gx-profile-moderator .gx-role-badge{color:#ffd09b;border-color:#e5a15d66;background:#e5a15d1b}
+#app .gx-profile-vip:not(.gx-profile-owner){box-shadow:0 18px 58px #d6b45a16;border-color:#d6b45a66}
+#app .gx-profile-vip:not(.gx-profile-owner) .rg1{stroke:#e5c56e}
+#app .gx-profile-vip:not(.gx-profile-owner) .gx-role-badge{border-color:#d6b45a55}
+#app .gx-profile-actions{display:flex;flex-wrap:wrap;gap:10px}
+#app .gx-owner-dashboard-link{background:linear-gradient(110deg,#9576ff,#b65daf);color:white;border-color:transparent}
+.gx-profile-form{max-width:520px}
+.gx-profile-form label small{color:var(--mut);font-size:11px}
+.gx-avatar-label{margin:15px 0 7px;font-size:13px;color:var(--mut)}
+.gx-profile-form .err{min-height:0;margin:8px 0;color:#ff9494}
+@media(max-width:640px){
+ #app .prof.gx-profile{align-items:flex-start;gap:14px;padding:18px 15px;border-radius:18px}
+ #app .gx-profile .ring{flex:0 0 98px;transform:scale(.88);transform-origin:top center}
+ #app .gx-profile h2{font-size:22px}
+ #app .gx-profile-bio{font-size:13px}
+ #app .gx-profile-actions>*{flex:1 1 calc(50% - 8px);justify-content:center}
+}
+body.light #app .prof.gx-profile{color:#222433}
+body.light #app .gx-profile-bio{color:#313444}
+body.light #app .gx-profile-subtitle,body.light #app .gx-username,body.light #app .gx-account-email{color:#686d7e}

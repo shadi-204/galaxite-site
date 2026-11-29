@@ -16,23 +16,29 @@
   }
 
   function setOwnerLinks(visible) {
-    ["#mnav", "#bnav"].forEach((selector) => {
-      const nav = document.querySelector(selector);
-      if (!nav) return;
+    const nav = document.querySelector("#mnav");
+    if (nav) {
       let link = nav.querySelector('a[data-r="admin"]');
       if (visible && !link) {
         link = document.createElement("a");
         link.href = "#/admin";
         link.dataset.r = "admin";
-        link.innerHTML = selector === "#bnav"
-          ? '<span aria-hidden="true">⌘</span><span>الإدارة</span>'
-          : "لوحة الإدارة";
+        link.innerHTML = '<span aria-hidden="true">⌘</span> لوحة الإدارة';
         nav.appendChild(link);
       } else if (!visible && link) {
         link.remove();
       }
-    });
+    }
+    // Keep the fixed mobile navigation uncluttered. Owners get the dashboard
+    // entry in the top navigation and a shortcut in their own profile.
+    document.querySelector('#bnav a[data-r="admin"]')?.remove();
   }
+
+  function syncAdminRoute() {
+    document.body.classList.toggle("gx-admin-route", location.hash.startsWith("#/admin"));
+  }
+  syncAdminRoute();
+  window.addEventListener("hashchange", syncAdminRoute);
 
   async function ownerStatus(db) {
     const { data: sessionData, error: sessionError } = await db.auth.getSession();

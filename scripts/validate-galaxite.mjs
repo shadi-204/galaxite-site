@@ -159,6 +159,26 @@ if (existsSync(manifest)) {
   catch (error) { fail("Invalid manifest.webmanifest JSON: " + error.message); }
 }
 
+const accountFile = resolve(ROOT, "account.js");
+const adminFile = resolve(ROOT, "admin.js");
+const adminEmbedFile = resolve(ROOT, "admin-embed.js");
+if (existsSync(accountFile)) {
+  const account = readFileSync(accountFile, "utf8");
+  if (!account.includes("await saveDatabaseProfile(updated)")) fail("Profile edits must await the Supabase save before showing success.");
+  if (!account.includes("await loadDatabaseProfile(email, cached)")) fail("Profile restore must read the canonical database profile.");
+  if (!account.includes("vip_until") || !account.includes("developer: { title: \"Developer\"")) fail("Profile identity must include database VIP expiry and staff role types.");
+}
+if (existsSync(adminFile)) {
+  const admin = readFileSync(adminFile, "utf8");
+  if (!admin.includes("const NAV_GROUPS = [")) fail("Admin navigation must use grouped sections.");
+  if (!admin.includes("set_profile_vip") || !admin.includes("data-user-role")) fail("Owner dashboard must expose protected role and VIP controls.");
+}
+if (existsSync(adminEmbedFile)) {
+  const embed = readFileSync(adminEmbedFile, "utf8");
+  if (!embed.includes("gx-admin-route")) fail("Owner dashboard route must switch to its dedicated full-screen layout.");
+  if (embed.includes('["#mnav", "#bnav"]')) fail("Owner dashboard must not add a crowded extra mobile bottom-nav button.");
+}
+
 if (errors.length) {
   console.error("Galaxite validation failed:");
   for (const error of errors) console.error("\n- " + error);

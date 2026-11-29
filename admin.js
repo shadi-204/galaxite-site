@@ -151,24 +151,92 @@ const ICON = {
   chapters: '<path d="M6 3h12v18l-6-4-6 4z"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>'
 };
-const ic = (n) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[n]}</svg>`;
-const NAV = [["dash", "الرئيسية"], ["works", "الأعمال"], ["chapters", "الفصول"], ["sources", "المصادر والأتمتة"], ["users", "المستخدمين"], ["sales", "المدفوعات"], ["community", "البلاغات"], ["promo", "الواجهة والمثبت"], ["settings", "الإعدادات"]];
+const ic = (n) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[n] || ICON.dash}</svg>`;
+const NAV_GROUPS = [
+  { label: "الرئيسية", items: [["dash", "نظرة عامة"]] },
+  { label: "المحتوى", items: [["works", "الأعمال"], ["chapters", "الفصول"]] },
+  { label: "المجتمع والحسابات", items: [["users", "الأعضاء والصلاحيات"], ["community", "البلاغات"]] },
+  { label: "التشغيل", items: [["sources", "المصادر والاستيراد"]] },
+  { label: "النمو والواجهة", items: [["sales", "المدفوعات"], ["promo", "الواجهة والمثبت"]] },
+  { label: "النظام", items: [["settings", "الإعدادات"]] }
+];
+const NAV = NAV_GROUPS.flatMap((group) => group.items);
+function closeDashMenu() { document.body.classList.remove("dash-menu-open"); }
 function render() {
   if (!sessionStorage.getItem(KEY_SESSION)) return gate();
-  const titles = { dash: "نظرة عامة", works: "إدارة الأعمال", chapters: "إدارة الفصول", sources: "المصادر والأتمتة", users: "المستخدمين", sales: "المدفوعات", community: "البلاغات", promo: "الواجهة والمثبت", settings: "الإعدادات" };
-  root.innerHTML = `<div class="app"><nav class="side" aria-label="القائمة">
-    <div class="logo brand" style="padding:6px 14px 16px">◢ Galaxite</div>
-    ${NAV.map(([k, l]) => `<a href="#${k}" class="${view === k ? "on" : ""}">${ic(k)}<span>${l}</span></a>`).join("")}
-    <div class="sp"></div>
-    <a href="index.html" class="nav">${ic("works")}<span>الموقع</span></a>
-    <button class="nav" id="out">${ic("settings")}<span>خروج</span></button>
-  </nav><main class="main"><div class="top"><h1>${titles[view]}</h1><span class="pill">Owner · Supabase</span></div><div id="v"></div></main></div>`;
-  $("#out").onclick = async () => { sessionStorage.removeItem(KEY_SESSION); try { if (sdk) await sdk.signOut(); } catch {} gate(); };
+  const titles = {
+    dash: "نظرة عامة", works: "إدارة الأعمال", chapters: "إدارة الفصول",
+    sources: "المصادر والاستيراد", users: "الأعضاء والصلاحيات",
+    sales: "المدفوعات", community: "البلاغات", promo: "الواجهة والمثبت",
+    settings: "الإعدادات"
+  };
+  const isEmbedded = new URLSearchParams(location.search).get("embedded") === "1";
+  const collapsed = Boolean(load("gx-admin-sidebar-collapsed", false));
+  document.body.classList.toggle("dash-collapsed", collapsed);
+  closeDashMenu();
+  root.innerHTML = `<div class="app" id="dash-app">
+    <div class="sidebar-scrim" id="sidebar-scrim" aria-hidden="true"></div>
+    <aside class="side" id="dash-side" aria-label="قائمة لوحة الإدارة">
+      <div class="side-brand">
+        <div class="brand-mark">◢</div>
+        <div class="side-brand-copy"><b>Galaxite</b><small>لوحة التحكم</small></div>
+        <button class="icon-btn desktop-collapse" id="sidebar-collapse" type="button" aria-label="طي القائمة" title="طي القائمة">⇔</button>
+        <button class="icon-btn mobile-close" id="sidebar-close" type="button" aria-label="إغلاق القائمة">×</button>
+      </div>
+      <nav class="side-nav">
+        ${NAV_GROUPS.map((group) => `<section class="side-group">
+          <div class="side-group-label">${esc(group.label)}</div>
+          ${group.items.map(([key, label]) => `<a href="#${key}" data-view="${key}" class="${view === key ? "on" : ""}" ${view === key ? 'aria-current="page"' : ""}>${ic(key)}<span>${esc(label)}</span></a>`).join("")}
+        </section>`).join("")}
+      </nav>
+      <div class="side-footer">
+        <a href="index.html" class="side-site-link" id="site-link">${ic("works")}<span>العودة للموقع</span></a>
+        <button class="nav" id="out" type="button">${ic("settings")}<span>تسجيل الخروج</span></button>
+      </div>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-main">
+          <button class="icon-btn menu-toggle" id="menu-toggle" type="button" aria-label="فتح القائمة">☰</button>
+          <div><h1>${titles[view] || "لوحة الإدارة"}</h1><p>إدارة Galaxite من مكان واحد</p></div>
+        </div>
+        <div class="topbar-actions">
+          <span class="owner-chip"><i>✦</i><span>Owner</span></span>
+          <button class="topbar-site-link" id="top-site-link" type="button">الموقع <span aria-hidden="true">↗</span></button>
+        </div>
+      </header>
+      <div id="v"></div>
+    </main>
+  </div>`;
+  $("#menu-toggle").onclick = () => document.body.classList.add("dash-menu-open");
+  $("#sidebar-close").onclick = closeDashMenu;
+  $("#sidebar-scrim").onclick = closeDashMenu;
+  $("#sidebar-collapse").onclick = () => {
+    const next = !document.body.classList.contains("dash-collapsed");
+    document.body.classList.toggle("dash-collapsed", next);
+    save("gx-admin-sidebar-collapsed", next);
+  };
+  document.querySelectorAll(".side-nav a").forEach((link) => link.addEventListener("click", closeDashMenu));
+  const goToSite = () => {
+    if (isEmbedded && window.parent && window.parent !== window) {
+      try { window.parent.location.hash = "#/profile"; } catch { location.href = "index.html"; }
+    } else location.href = "index.html";
+  };
+  $("#site-link").onclick = (event) => { event.preventDefault(); goToSite(); };
+  $("#top-site-link").onclick = goToSite;
+  $("#out").onclick = async () => {
+    sessionStorage.removeItem(KEY_SESSION);
+    try { if (sdk) await sdk.signOut(); } catch {}
+    if (isEmbedded && window.parent && window.parent !== window) {
+      try { window.parent.location.hash = "#/profile"; } catch { location.href = "index.html"; }
+    } else gate();
+  };
   ({ dash, works: worksView, chapters: chaptersView, sources: sourcesView, users: usersView, sales: salesView, community: communityView, promo: promoView, settings })[view]();
 }
-window.addEventListener("hashchange", () => { const h = location.hash.slice(1); if (["dash", "works", "chapters", "sources", "users", "sales", "community", "promo", "settings"].includes(h)) { view = h; render(); } });
-
-
+window.addEventListener("hashchange", () => {
+  const h = location.hash.slice(1);
+  if (NAV.some(([key]) => key === h)) { view = h; render(); }
+});
 /* ---- أقسام الإدارة الموسعة (v3): الأرقام التجريبية موضحة، والبيانات الحقيقية تحتاج قاعدة بيانات ---- */
 const realUsers = () => Object.keys(load("vx-users", {})).map((e) => { const p = load("vx-u:" + e.toLowerCase(), null) || {}; return { email: e, name: p.name || e.split("@")[0], xp: p.xp || 0, coins: p.coins ?? 20, vip: p.vipUntil > Date.now() }; });
 const DEMO_USERS = [["نجم الشتاء", "najm@example.com", 990, 140, 1], ["ظل الليل", "zill@example.com", 1105, 20, 0], ["قمر الصحراء", "qamar@example.com", 1240, 560, 1], ["صقر الشرق", "saqr@example.com", 760, 0, 0], ["ريم القارئة", "reem@example.com", 515, 75, 0]];
@@ -332,57 +400,105 @@ async function sourcesView() {
 }
 async function usersView() {
   const host = $("#v");
-  host.innerHTML = '<div class="panel"><h2>المستخدمون والصلاحيات</h2><p class="empty">جارٍ تحميل الحسابات...</p></div>';
+  host.innerHTML = '<div class="panel"><h2>الأعضاء والصلاحيات</h2><p class="empty">جارٍ تحميل الحسابات...</p></div>';
   try {
     const db = window.GALAXITE_SUPABASE_CLIENT;
     if (!db) throw new Error("اتصال قاعدة البيانات غير متاح.");
     const { data, error } = await db.from("profiles")
-      .select("id,username,display_name,role,created_at,xp,is_public")
+      .select("id,username,display_name,role,created_at,xp,is_public,vip_until")
       .order("created_at", { ascending: false }).limit(500);
     if (error) throw error;
     const users = data || [];
-    const counts = { owner: users.filter((u) => u.role === "owner").length, admin: users.filter((u) => u.role === "admin").length, moderator: users.filter((u) => u.role === "moderator").length };
+    const counts = {
+      owner: users.filter((u) => u.role === "owner").length,
+      admin: users.filter((u) => u.role === "admin").length,
+      developer: users.filter((u) => u.role === "developer").length,
+      tester: users.filter((u) => u.role === "tester").length,
+      support: users.filter((u) => u.role === "support").length,
+      vip: users.filter((u) => u.vip_until && Date.parse(u.vip_until) > Date.now()).length
+    };
     host.innerHTML = `
       <div class="stats">
         ${kpi(users.length.toLocaleString("ar-EG"), "إجمالي الحسابات")}
-        ${kpi(counts.owner, "مالكو الموقع")}
+        ${kpi(counts.owner, "مالك الموقع")}
         ${kpi(counts.admin, "مديرو الموقع")}
-        ${kpi(counts.moderator, "المشرفون")}
+        ${kpi(counts.developer + counts.tester + counts.support, "فريق العمل")}
+        ${kpi(counts.vip, "أعضاء VIP")}
       </div>
-      <div class="panel"><h2>قائمة المستخدمين</h2>
-        <div class="acts" style="margin:0 0 10px"><input id="us" type="search" placeholder="ابحث بالاسم أو اسم المستخدم..." style="flex:1;min-width:200px"></div>
-        <div class="tw"><table><thead><tr><th>المستخدم</th><th>اسم المستخدم</th><th>XP</th><th>تاريخ التسجيل</th><th>الصلاحية</th></tr></thead><tbody id="ub"></tbody></table></div>
+      <div class="panel">
+        <div class="users-head"><div><h2>إدارة الأعضاء</h2><p>تغيير الدور أو عضوية VIP يتم من صلاحية المالك فقط.</p></div><input id="us" type="search" placeholder="ابحث بالاسم أو اسم المستخدم..." aria-label="بحث عن عضو"></div>
+        <div class="tw"><table class="users-table"><thead><tr><th>العضو</th><th>اسم المستخدم</th><th>XP</th><th>تاريخ التسجيل</th><th>الدور</th><th>عضوية VIP</th></tr></thead><tbody id="ub"></tbody></table></div>
       </div>
-      <div class="panel"><p style="color:var(--mut);margin:0;line-height:1.9">تغيير الصلاحيات يتم مباشرة في قاعدة البيانات. لا يمكن تعيين مالك جديد من هذه القائمة أو إزالة صلاحية المالك الحالي.</p></div>`;
+      <div class="panel users-permission-note"><b>حماية الصلاحيات</b><p>Owner هو الوحيد الذي يستطيع تعيين Admin أو Developer أو Tester أو Support أو منح VIP. حساب Owner لا يمكن تخفيضه أو إزالته. أدوار Support وTester وDeveloper تميّز الحسابات في البروفايل فقط ولا تمنح صلاحيات إدارة إضافية تلقائيًا.</p></div>`;
+    const roleLabels = {
+      owner: "Owner", admin: "Admin", moderator: "مشرف",
+      support: "Support", tester: "Tester", developer: "Developer", user: "عضو"
+    };
+    const roleOptions = ["user","moderator","support","tester","developer","admin"];
     const draw = () => {
       const q = $("#us").value.trim().toLowerCase();
       const list = users.filter((u) => !q || ((u.display_name || "") + " " + (u.username || "")).toLowerCase().includes(q));
       $("#ub").innerHTML = list.map((u) => {
         const date = u.created_at ? new Date(u.created_at).toLocaleDateString("ar-EG") : "—";
-        const role = u.role === "owner" ? '<span class="pill">مالك</span>' : `<select data-user-role="${esc(u.id)}">${["user","moderator","admin"].map((r) => `<option value="${r}" ${u.role === r ? "selected" : ""}>${r === "user" ? "مستخدم" : r === "moderator" ? "مشرف" : "مدير"}</option>`).join("")}</select>`;
-        return `<tr><td><b>${esc(u.display_name || "بدون اسم")}</b></td><td dir="ltr">${esc(u.username || "—")}</td><td>${Number(u.xp || 0).toLocaleString("ar-EG")}</td><td>${esc(date)}</td><td>${role}</td></tr>`;
-      }).join("") || '<tr><td colspan="5" class="empty">لا توجد حسابات مطابقة.</td></tr>';
+        const role = u.role === "owner"
+          ? '<span class="pill role-owner">✦ Owner</span>'
+          : `<select data-user-role="${esc(u.id)}" aria-label="تغيير دور ${esc(u.display_name || u.username || "العضو")}">${roleOptions.map((value) => `<option value="${value}" ${u.role === value ? "selected" : ""}>${roleLabels[value]}</option>`).join("")}</select>`;
+        let vipControl = '<span class="pill">VIP غير مفعل</span>';
+        if (u.role === "owner") vipControl = '<span class="pill role-owner">مستوى Owner دائم</span>';
+        else {
+          const activeUntil = u.vip_until && Date.parse(u.vip_until) > Date.now();
+          const options = [
+            `<option value="0">${activeUntil ? "إلغاء VIP" : "بدون VIP"}</option>`,
+            ...(activeUntil ? [`<option value="keep" selected>مفعل حتى ${esc(new Date(u.vip_until).toLocaleDateString("ar-EG"))}</option>`] : []),
+            '<option value="7">VIP لمدة 7 أيام</option>',
+            '<option value="30">VIP لمدة 30 يومًا</option>',
+            '<option value="90">VIP لمدة 90 يومًا</option>',
+            '<option value="365">VIP لمدة سنة</option>'
+          ].join("");
+          if (!activeUntil) options.replace('value="0"', 'value="0" selected');
+          vipControl = `<select data-user-vip="${esc(u.id)}" aria-label="إدارة VIP للعضو">${options}</select>`;
+        }
+        return `<tr><td><b>${esc(u.display_name || "بدون اسم")}</b><small class="member-role">${esc(roleLabels[u.role] || "عضو")}</small></td><td dir="ltr">${esc(u.username ? "@" + u.username : "—")}</td><td>${Number(u.xp || 0).toLocaleString("ar-EG")}</td><td>${esc(date)}</td><td>${role}</td><td>${vipControl}</td></tr>`;
+      }).join("") || '<tr><td colspan="6" class="empty">لا توجد حسابات مطابقة.</td></tr>';
     };
-    $("#us").oninput = draw; draw();
+    $("#us").oninput = draw;
+    draw();
     $("#ub").onchange = async (event) => {
-      const select = event.target.closest("[data-user-role]");
-      if (!select) return;
-      const id = select.dataset.userRole, nextRole = select.value;
+      const roleSelect = event.target.closest("[data-user-role]");
+      const vipSelect = event.target.closest("[data-user-vip]");
+      if (!roleSelect && !vipSelect) return;
+      const select = roleSelect || vipSelect;
       select.disabled = true;
       try {
-        const { error } = await db.rpc("assign_profile_role", { target_profile_id: id, requested_role: nextRole });
-        if (error) throw error;
-        toast("تم تحديث صلاحية المستخدم");
+        if (roleSelect) {
+          const { error } = await db.rpc("assign_profile_role", {
+            target_profile_id: roleSelect.dataset.userRole,
+            requested_role: roleSelect.value
+          });
+          if (error) throw error;
+          toast("تم تحديث دور العضو");
+        } else {
+          const duration = vipSelect.value;
+          if (duration === "keep") return;
+          const { error } = await db.rpc("set_profile_vip", {
+            target_profile_id: vipSelect.dataset.userVip,
+            vip_days: Number(duration)
+          });
+          if (error) throw error;
+          toast(Number(duration) ? "تم تفعيل عضوية VIP" : "تم إلغاء عضوية VIP");
+        }
+        await usersView();
       } catch (error) {
-        toast(error?.message || "تعذر تحديث الصلاحية");
-        usersView();
-      } finally { select.disabled = false; }
+        toast(error?.message || "تعذر تحديث بيانات العضو");
+        await usersView();
+      }
     };
   } catch (error) {
-    host.innerHTML = `<div class="panel"><h2>تعذر تحميل المستخدمين</h2><p class="empty">${esc(error?.message || "تحقق من صلاحيات حساب المالك.")}</p><button class="btn" id="retryUsers">إعادة المحاولة</button></div>`;
+    host.innerHTML = `<div class="panel"><h2>تعذر تحميل الأعضاء</h2><p class="empty">${esc(error?.message || "تحقق من صلاحيات حساب المالك.")}</p><button class="btn" id="retryUsers">إعادة المحاولة</button></div>`;
     $("#retryUsers").onclick = usersView;
   }
 }
+
 function salesView() {
   $("#v").innerHTML = `
     <div class="panel"><h2>المدفوعات والاشتراكات</h2>
