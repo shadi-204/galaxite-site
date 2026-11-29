@@ -14,6 +14,7 @@ SOURCE_CONFIG = {
         "key": "teamx",
         "host": "olympustaff.com",
         "image_hosts": {"cdn.olympustaff.com"},
+        "cover_hosts": {"cdn.olympustaff.com"},
         "series_path": re.compile(r"^/series/([a-z0-9-]+)$", re.I),
         "chapter_path": re.compile(r"^/series/([a-z0-9-]+)/(\d+(?:\.\d+)?)$", re.I),
         "listing_path": "/series",
@@ -22,6 +23,7 @@ SOURCE_CONFIG = {
         "key": "azora",
         "host": "azorafly.com",
         "image_hosts": {"storage.azorafly.com"},
+        "cover_hosts": {"storage.azorafly.com", "azorafly.com"},
         "series_path": re.compile(r"^/series/([A-Za-z0-9._~!$&'()*+,;=%:@-]+)/?$", re.I),
         "chapter_path": re.compile(r"^/series/([A-Za-z0-9._~!$&'()*+,;=%:@-]+)/chapter-(\d+(?:\.\d+)?)/?$", re.I),
         "listing_path": "/series-sitemap.xml",
@@ -234,13 +236,13 @@ def parse_arabic_detail(html: str, page_url: str, adapter_key: str) -> dict:
         for image in parser.images:
             absolute = urljoin(page_url, image["src"])
             host = urlparse(absolute).hostname
-            if urlparse(absolute).scheme == "https" and host in config["image_hosts"]:
+            if urlparse(absolute).scheme == "https" and host in config.get("cover_hosts", config["image_hosts"]):
                 cover = absolute
                 break
     elif cover:
         cover = urljoin(page_url, cover)
         cover_host = urlparse(cover).hostname
-        if urlparse(cover).scheme != "https" or cover_host not in config["image_hosts"]:
+        if urlparse(cover).scheme != "https" or cover_host not in config.get("cover_hosts", config["image_hosts"]):
             cover = ""
 
     page_text = " ".join(parser.text)
