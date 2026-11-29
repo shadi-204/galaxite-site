@@ -492,11 +492,11 @@
     return cachedNumbers;
   }
 
-  async function getSourceChapterPages(chapterId, sourceLinkId = "") {
+  async function getSourceChapterPages(chapterId, sourceLinkId = "", language = "ar") {
     if (typeof chapterId !== "string" || !chapterId) throw new Error("chapter_id_missing");
     const db = await getClient();
     if (!db?.functions?.invoke) throw new Error("source_reader_unavailable");
-    const body = { chapterId, originalOnly: true };
+    const body = { chapterId, originalOnly: true, contentLanguage: language };
     if (sourceLinkId) body.sourceLinkId = String(sourceLinkId);
     const result = await db.functions.invoke("refresh-chapter-images", { body });
     if (result.error) throw result.error;
