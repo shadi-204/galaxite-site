@@ -25,7 +25,10 @@ SOURCE_CONFIG = {
         "image_hosts": {"storage.azorafly.com"},
         "series_path": re.compile(r"^/series/([a-z0-9-]+)$", re.I),
         "chapter_path": re.compile(r"^/series/([a-z0-9-]+)/chapter-(\d+(?:\.\d+)?)$", re.I),
-        "listing_path": "/",
+        "listing_path": "/series-sitemap.xml",
+        "pagination": "sitemap_chunks",
+        "batch_size": 10,
+        "max_pages": 200,
     },
 }
 
