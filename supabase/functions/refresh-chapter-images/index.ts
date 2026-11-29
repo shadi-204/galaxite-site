@@ -196,11 +196,7 @@ Deno.serve(async (req: Request) => {
         if (error) throw error;
         sourceConfig = data;
       } else {
-        const { data, error } = await db.from("site_content_sources")
-          .select("source_key,enabled,authorization_status,adapter_key")
-          .eq("id", link.source_id).maybeSingle();
-        if (error) throw error;
-        sourceConfig = data;
+        sourceConfig = sourceById.get(String(link.source_id)) || null;
       }
       if (!sourceConfig?.enabled || sourceConfig.authorization_status !== "authorized") continue;
       const adapter = String(sourceConfig.adapter_key || "");
