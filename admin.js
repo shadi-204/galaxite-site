@@ -237,7 +237,7 @@ async function sourcesView() {
       <div class="panel"><h2>تطابقات الأعمال التي تحتاج مراجعة المالك</h2>
         <p style="color:var(--mut);line-height:1.8">عندما يكون اسم العمل قريبًا من عمل موجود، لا يتم الدمج تلقائيًا. المالك يحدد هل المصدر لنفس العمل أم لعمل مختلف.</p>
         <div class="tw"><table><thead><tr><th>العمل من المصدر</th><th>العمل المقترح على Galaxite</th><th>الثقة</th><th>الإجراء</th></tr></thead><tbody>
-        \${pendingMatchesHtml}
+        ${pendingMatchesHtml}
         </tbody></table></div>
       </div>
       <div class="panel"><h2>آخر مهام الاستيراد</h2>
