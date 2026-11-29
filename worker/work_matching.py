@@ -1,8 +1,7 @@
 """Conservative cross-source comic matching.
 
-Only owner-approved/curated aliases or an exact title corroborated by strong
-independent metadata can be linked automatically. Other plausible matches
-are held for review; title similarity alone never merges works.
+Confirmed aliases or high-confidence multilingual metadata combinations can
+be linked automatically. Ambiguous candidates are held for owner review.
 """
 from __future__ import annotations
 
@@ -252,7 +251,7 @@ def compare_work(
             or (cross_language_score is not None and cross_language_score >= 0.25 and shared_concepts >= 2)
             or (genres_score >= 0.60 and title_score >= 0.55)
         )
-        decision = "review" if not type_mismatch and title_score >= 0.30 and independent else "separate"
+        decision = "review" if not type_mismatch and (exact_title or (title_score >= 0.30 and independent)) else "separate"
 
     if type_mismatch:
         decision = "separate"
