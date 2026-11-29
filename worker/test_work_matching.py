@@ -62,7 +62,7 @@ class WorkMatchingTests(unittest.TestCase):
             },
             {
                 "title": "Dungeon System Hunter",
-                "type": "مانهوا",
+                "type": "manhwa",
                 "genres": ["Action", "Fantasy"],
                 "description": "A hunter enters a dungeon and uses a system to raise his level while fighting monsters and dragons.",
                 "cover_hash": "ffffffff",
@@ -103,7 +103,7 @@ class WorkMatchingTests(unittest.TestCase):
                 "description": "A hunter enters a dungeon and uses a system to raise his level while fighting monsters.",
             },
         )
-        self.assertNotEqual(result["decision"], "auto_link")
+        self.assertEqual(result["decision"], "review")
 
     def test_shared_genres_alone_do_not_create_a_review_candidate(self):
         result = compare_work(
