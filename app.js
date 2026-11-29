@@ -401,8 +401,8 @@ function readerInit(w, ch, sourceLinkId = "", language = "ar") {
 
   const pageBox = document.querySelector(".pages");
   if (pageBox) {
-    if (typeof window.GALAXITE_INIT_TRANSLATED_READER === "function") {
-      const cleanupTranslatedReader = window.GALAXITE_INIT_TRANSLATED_READER(w, ch, pageBox, sourceLinkId, language);
+    if (typeof window.GALAXITE_INIT_ORIGINAL_READER === "function") {
+      const cleanupTranslatedReader = window.GALAXITE_INIT_ORIGINAL_READER(w, ch, pageBox, sourceLinkId, language);
       window.GALAXITE_READER_CLEANUP = () => {
         removeReaderTopbarScroll();
         if (typeof cleanupTranslatedReader === "function") cleanupTranslatedReader();
