@@ -920,7 +920,7 @@ def _fetch_chapter(supabase: Supabase, source: dict[str, Any], job: dict[str, An
 
         source_link = supabase.rows(
             "site_chapter_source_links",
-            "select=id&chapter_id=eq." + chapter_id
+            "select=id,link_status&chapter_id=eq." + chapter_id
             + "&source_id=eq." + str(source["id"]) + "&limit=1",
         )
         if source_link:
@@ -987,6 +987,25 @@ def _fetch_chapter(supabase: Supabase, source: dict[str, Any], job: dict[str, An
                 "site_chapter_processing_jobs",
                 {"chapter_id": chapter_id, **processing_fields},
             )
+        # A public Arabic chapter becomes visible only after the owner has
+        # confirmed the source work identity and the canonical work is published.
+        if source_link and source_link[0].get("link_status") == "confirmed":
+            chapter_rows = supabase.rows(
+                "site_chapters",
+                "select=id,work_id& id=eq.".replace(" ", "") + chapter_id + "&limit=1",
+            )
+            if chapter_rows and chapter_rows[0].get("work_id"):
+                canonical_work = supabase.rows(
+                    "site_works",
+                    "select=id,is_published&id=eq." + str(chapter_rows[0]["work_id"]) + "&limit=1",
+                )
+                if canonical_work and canonical_work[0].get("is_published") is True:
+                    supabase.update(
+                        "site_chapters",
+                        "id=eq." + chapter_id,
+                        {"is_published": True},
+                    )
+
         _mark_job_completed(supabase, job["id"])
         LOG.info(
             "Registered %s remote Arabic pages for chapter %s without downloading image bytes.",
