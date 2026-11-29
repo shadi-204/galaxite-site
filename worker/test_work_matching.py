@@ -19,7 +19,7 @@ class WorkMatchingTests(unittest.TestCase):
             {"title": "solo-leveling", "description": description},
         )
         self.assertEqual(result["decision"], "auto_link")
-        self.assertIn("independent_metadata_corroboration", result["evidence"])
+        self.assertIn("high_confidence_multisignal_match", result["evidence"])
 
     def test_owner_confirmed_alias_can_link(self):
         result = compare_work(
