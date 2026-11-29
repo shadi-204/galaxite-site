@@ -95,7 +95,7 @@ def probe(adapter: str, base_url: str) -> None:
                     print("    pagination:", tag[:260])
                 if candidate_path == "/":
                     script_sources = re.findall(
-                        r"<script[^>]+src=[\\"']([^\\"']+)[\\"']",
+                        r'<script[^>]+src=["\']([^"\']+)["\']',
                         candidate_text,
                         re.I,
                     )
