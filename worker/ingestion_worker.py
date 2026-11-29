@@ -457,6 +457,7 @@ def _discover_arabic_source(
         raise WorkerError("Unsupported Arabic source adapter.")
 
     page = max(1, min(500, int((job.get("payload") or {}).get("page") or 1)))
+    refresh_existing = os.getenv("ARABIC_REFRESH_EXISTING", "0") == "1"
     listing_url = _source_page_url(source, page)
     raw, _ = _request(listing_url, {"Accept": "text/html"}, max_bytes=5 * 1024 * 1024)
     listings = parse_arabic_listing(raw.decode("utf-8", "replace"), listing_url, adapter)
@@ -478,6 +479,16 @@ def _discover_arabic_source(
         if prior_link and prior_link[0].get("link_status") == "pending_review":
             # Never import chapters before the Owner resolves an ambiguous
             # cross-source work identity.
+            continue
+        if (
+            prior_link and prior_link[0].get("link_status") == "confirmed"
+            and page > 1 and not refresh_existing
+        ):
+            supabase.update(
+                "site_work_source_links",
+                "id=eq." + str(prior_link[0]["id"]),
+                {"last_seen_at": datetime.now(timezone.utc).isoformat()},
+            )
             continue
         force_new_work = bool(prior_link and prior_link[0].get("link_status") == "rejected")
 
@@ -698,7 +709,13 @@ def _discover_arabic_source(
         imported += 1
 
     LOG.info("%s page %s: processed %s/%s works.", config["key"], page, imported, len(listings))
-    max_pages = max(1, min(500, int(os.getenv("ARABIC_CATALOG_MAX_PAGES", "150"))))
+    max_pages = max(
+        1,
+        min(
+            int(config.get("max_pages", 150)),
+            int(os.getenv("ARABIC_CATALOG_MAX_PAGES", "150")),
+        ),
+    )
     if listings and page < max_pages:
         pending = supabase.rows(
             "site_ingestion_jobs",
