@@ -60,6 +60,7 @@ def probe(adapter: str, base_url: str) -> None:
 
     if adapter == "azora":
         import re
+        from urllib.parse import urljoin
         first_page_ids = {item["external_id"] for item in works}
         for candidate_path in (
             "/series", "/series?page=1", "/series?page=2",
@@ -92,6 +93,31 @@ def probe(adapter: str, base_url: str) -> None:
                 )
                 for tag in page_attrs[:5]:
                     print("    pagination:", tag[:260])
+                if candidate_path == "/":
+                    script_sources = re.findall(
+                        r"<script[^>]+src=[\\"']([^\\"']+)[\\"']",
+                        candidate_text,
+                        re.I,
+                    )
+                    print("    same-page script assets:", len(script_sources))
+                    for script_src in script_sources[:12]:
+                        script_url = urljoin(candidate_url, script_src)
+                        if urlparse(script_url).hostname != "azorafly.com":
+                            continue
+                        try:
+                            js_bytes, _ = _request(
+                                script_url, {"Accept": "application/javascript"}, max_bytes=5 * 1024 * 1024
+                            )
+                            js_text = js_bytes.decode("utf-8", "replace")
+                            snippets = re.findall(
+                                r"[^\\"']{0,80}(?:/api/|api/|series|pagination|page=)[^\\"']{0,120}",
+                                js_text,
+                                re.I,
+                            )
+                            for snippet in snippets[:8]:
+                                print("    js route:", snippet[:200])
+                        except Exception as exc:
+                            print("    js asset skipped:", str(exc))
                 if "sitemap" in candidate_path and "<loc>" in candidate_text:
                     sitemap_urls = re.findall(r"<loc>\s*(https://azorafly\.com/series/[^<]+)</loc>", candidate_text, re.I)
                     print("    sitemap series URLs:", len(sitemap_urls))
