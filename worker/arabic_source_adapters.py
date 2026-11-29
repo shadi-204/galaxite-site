@@ -125,6 +125,24 @@ def parse_arabic_listing(html: str, page_url: str, adapter_key: str) -> list[dic
     config = SOURCE_CONFIG.get(adapter_key)
     if not config:
         raise ValueError(f"Unsupported Arabic source adapter: {adapter_key}")
+    if adapter_key == "azora" and re.search(r"<urlset\b", html, re.I):
+        sitemap_items = []
+        seen_slugs = set()
+        for absolute in re.findall(r"<loc>\s*(https://azorafly\.com/series/[^<]+)</loc>", html, re.I):
+            parsed = urlparse(absolute.strip())
+            slug_match = re.fullmatch(r"/series/([a-z0-9-]+)/?", parsed.path, re.I)
+            if parsed.scheme != "https" or parsed.hostname != "azorafly.com" or not slug_match:
+                continue
+            slug = slug_match.group(1).lower()
+            if slug in seen_slugs:
+                continue
+            seen_slugs.add(slug)
+            sitemap_items.append({
+                "external_id": slug,
+                "title": slug.replace("-", " ").strip(),
+                "url": absolute.strip(),
+            })
+        return sitemap_items
     parser = _document(html)
     found, seen = [], set()
     for anchor in parser.anchors:
