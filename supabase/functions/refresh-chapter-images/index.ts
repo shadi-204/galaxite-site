@@ -93,7 +93,70 @@ Deno.serve(async (req: Request) => {
       .order("page_number", { ascending: true });
     if (pagesError) throw pagesError;
 
-    if (existing?.length) {
+    const { data: sourceLinks, error: linksError } = await db
+      .from("site_chapter_source_links")
+      .select("id,source_id,source_url,content_language,access_status,external_chapter_id,source_metadata")
+      .eq("chapter_id", chapterId);
+    if (linksError) throw linksError;
+
+    const links: any[] = Array.isArray(sourceLinks) ? [...sourceLinks] : [];
+    if (!links.length && chapter.source_url) {
+      links.push({
+        id: null,
+        source_id: null,
+        source_url: chapter.source_url,
+        content_language: "en",
+        access_status: "unknown",
+        external_chapter_id: chapterId,
+        legacy_asura: true,
+      });
+    }
+
+    const sourceIds = [...new Set(links.map((link: any) => link.source_id).filter(Boolean))];
+    let sourceRows: any[] = [];
+    if (sourceIds.length) {
+      const { data, error } = await db
+        .from("site_content_sources")
+        .select("id,adapter_key,enabled,authorization_status")
+        .in("id", sourceIds);
+      if (error) throw error;
+      sourceRows = Array.isArray(data) ? data : [];
+    }
+    const sourceById = new Map(sourceRows.map((source: any) => [String(source.id), source]));
+    const activeArabicLinks = links.filter((link: any) => {
+      const source = sourceById.get(String(link.source_id));
+      return link.content_language === "ar" &&
+        link.access_status !== "locked" &&
+        link.source_metadata?.access_hint !== "locked" &&
+        source?.enabled === true &&
+        source?.authorization_status === "authorized" &&
+        ["teamx_html", "azora"].includes(String(source.adapter_key || ""));
+    });
+
+    let cachedMatchesArabic = false;
+    if (existing?.length && activeArabicLinks.length) {
+      const firstPage = existing[0];
+      if (firstPage.image_url) {
+        let cachedHost = "";
+        try { cachedHost = new URL(firstPage.image_url).hostname; } catch { /* Treat malformed cache as stale. */ }
+        cachedMatchesArabic = activeArabicLinks.some((link: any) => {
+          const adapter = sourceById.get(String(link.source_id))?.adapter_key;
+          return (adapter === "teamx_html" && cachedHost === "cdn.olympustaff.com") ||
+            (adapter === "azora" && cachedHost === "storage.azorafly.com");
+        });
+      } else if (firstPage.storage_path) {
+        const { data: processing, error: processingError } = await db
+          .from("site_chapter_processing_jobs")
+          .select("source_id")
+          .eq("chapter_id", chapterId)
+          .maybeSingle();
+        if (processingError) throw processingError;
+        cachedMatchesArabic = Boolean(processing?.source_id) &&
+          activeArabicLinks.some((link: any) => String(link.source_id) === String(processing.source_id));
+      }
+    }
+
+    if (existing?.length && (!activeArabicLinks.length || cachedMatchesArabic)) {
       if (metadataOnly === true) {
         const pageNumbers = existing
           .map((page) => Number(page.page_number))
@@ -115,24 +178,6 @@ Deno.serve(async (req: Request) => {
     if (claimError) throw claimError;
     if (!claimed) return json({ pending: true, message: "Chapter image refresh is already in progress." }, 202);
 
-    const { data: sourceLinks, error: linksError } = await db
-      .from("site_chapter_source_links")
-      .select("id,source_id,source_url,content_language,access_status,external_chapter_id,source_metadata")
-      .eq("chapter_id", chapterId);
-    if (linksError) throw linksError;
-
-    const links: any[] = Array.isArray(sourceLinks) ? [...sourceLinks] : [];
-    if (!links.length && chapter.source_url) {
-      links.push({
-        id: null,
-        source_id: null,
-        source_url: chapter.source_url,
-        content_language: "en",
-        access_status: "unknown",
-        external_chapter_id: chapterId,
-        legacy_asura: true,
-      });
-    }
     links.sort((a: any, b: any) => (a.content_language === "ar" ? 0 : 1) - (b.content_language === "ar" ? 0 : 1));
 
     const adapterConfig: Record<string, { host: string; chapterPath: RegExp }> = {
